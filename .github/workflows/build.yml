@@ -75,9 +75,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # 只取三个二进制产物；docker 构建 job 会额外产生一个 *.dockerbuild 缓存 artifact，不能一起下载
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: go2rtc-ptz*
           merge-multiple: true
 
       - name: Publish GitHub Release
@@ -94,6 +96,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: docker/setup-buildx-action@v3
+        with:
+          cache-binary: false   # 不往 Actions 缓存/artifacts 里塞 dockerbuild 包
 
       - name: Build image (no push)
         uses: docker/build-push-action@v6
