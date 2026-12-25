@@ -1,0 +1,28 @@
+# Linux / NAS 方案：host 网络模式，免端口映射，WebRTC 直接用宿主机网卡地址。
+#
+#   docker compose -f docker-compose.host.yml up -d --build
+#   Chrome 打开 http://localhost:1984/panel.html
+#
+# 注意：network_mode: host 只在 Linux 上生效（Docker Desktop for Windows/macOS 不支持），
+#       这两个平台请用默认的 docker-compose.yml。
+services:
+  c500pro-panel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        GO2RTC_REPO: ${GO2RTC_REPO:-https://github.com/DogukanK/go2rtc.git}
+        GO_BASE_IMAGE: ${GO_BASE_IMAGE:-golang:1.27.5-alpine}
+    image: c500pro-panel:latest
+    container_name: c500pro-panel
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: Asia/Shanghai
+      # 空列表 = 不写死候选地址，让 go2rtc 自动拿宿主机各网卡的 IP（host 模式下最稳，
+      # 本机和局域网设备都能连上）
+      WEBRTC_CANDIDATES: "[]"
+    volumes:
+      - ./go2rtc.yaml:/app/go2rtc.yaml
+      - ./www:/app/www:ro

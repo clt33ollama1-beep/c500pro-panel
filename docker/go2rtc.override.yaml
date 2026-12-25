@@ -1,0 +1,10 @@
+# 容器专用覆盖配置：在 go2rtc.yaml 之后加载，只覆盖这里写到的字段。
+#
+# go2rtc 启动时会把 ${VAR:默认值} 展开成环境变量值，所以浏览器拿到的
+# WebRTC 候选地址不用改这个文件，改 docker-compose.yml 里的 WEBRTC_CANDIDATES 就行。
+#
+# 默认值说明：
+#   127.0.0.1:8555  在跑 Docker 的这台电脑上打开 http://localhost:1984/panel.html 用
+#   stun:8555       走 STUN 拿公网 IP:8555 作兜底（路由器端口映射/回环可用时生效）
+webrtc:
+  candidates: ${WEBRTC_CANDIDATES:["127.0.0.1:8555","stun:8555"]}

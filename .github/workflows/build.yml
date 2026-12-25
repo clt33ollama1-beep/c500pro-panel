@@ -1,0 +1,103 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # 云台补丁来源：固定到 commit，避免上游分支变动导致构建不可复现
+  GO2RTC_REPO: https://github.com/DogukanK/go2rtc.git
+  GO2RTC_REF: 1f049306fc79efed9bbb1f041024e2f0e86b415e
+  GO_VERSION: "1.27.5"
+
+jobs:
+  binaries:
+    name: build ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: go2rtc-ptz.exe
+            goos: windows
+            goarch: amd64
+          - name: go2rtc-ptz-linux-amd64
+            goos: linux
+            goarch: amd64
+          - name: go2rtc-ptz-linux-arm64
+            goos: linux
+            goarch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Fetch go2rtc (PTZ fork)
+        run: |
+          mkdir -p build/go2rtc
+          cd build/go2rtc
+          git init -q
+          git remote add origin "$GO2RTC_REPO"
+          git fetch -q --depth 1 origin "$GO2RTC_REF"
+          git checkout -q FETCH_HEAD
+          git log --oneline -1
+
+      - name: Build
+        working-directory: build/go2rtc
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -ldflags="-s -w" -trimpath -o "../../dist/${{ matrix.name }}" .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+          if-no-files-found: error
+
+  # 打 v* 标签时，把三个平台的二进制挂到 GitHub Release
+  release:
+    name: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+
+  # 校验 Dockerfile 能构建（不推送镜像）
+  docker:
+    name: docker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: c500pro-panel:ci

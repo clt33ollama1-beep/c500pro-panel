@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小米 C500 Pro 控制台</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --border:#2b3442;
+    --text:#e6edf3; --muted:#8b98a9; --accent:#3b82f6; --accent2:#2563eb;
+    --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family: system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .app{display:flex; gap:14px; padding:14px; min-height:100%; align-items:flex-start}
+  .left{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:10px}
+  .right{flex:0 0 330px; display:flex; flex-direction:column; gap:10px}
+
+  header.bar{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  header.bar h1{font-size:16px; margin:0; font-weight:600; letter-spacing:.3px}
+  .badge{font-size:12px; padding:2px 8px; border-radius:999px; background:var(--panel2); border:1px solid var(--border); color:var(--muted)}
+  .badge.ok{color:var(--ok); border-color:rgba(34,197,94,.4)}
+  .badge.err{color:var(--danger); border-color:rgba(239,68,68,.4)}
+  .spacer{flex:1}
+  select,input{background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:6px 8px; font-size:13px; outline:none}
+  select:focus,input:focus{border-color:var(--accent)}
+
+  .stage{position:relative; background:#000; border-radius:12px; overflow:hidden; border:1px solid var(--border); aspect-ratio:16/9; width:100%}
+  .stage video{width:100%; height:100%; object-fit:contain; display:block; background:#000}
+  .stage .overlay{position:absolute; left:0; right:0; bottom:0; display:flex; gap:8px; padding:10px; align-items:center;
+    background:linear-gradient(transparent, rgba(0,0,0,.65)); opacity:.95}
+  .stage .overlay .grow{flex:1}
+  .hint{font-size:12px; color:#cbd5e1}
+
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:12px}
+  .card h2{font-size:13px; margin:0 0 10px; color:var(--muted); font-weight:600; letter-spacing:.5px; text-transform:uppercase}
+  .row{display:flex; align-items:center; gap:8px}
+  .row + .row{margin-top:8px}
+  .grow{flex:1}
+
+  button{
+    background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:10px;
+    padding:8px 10px; font-size:13px; cursor:pointer; transition:background .12s, border-color .12s, transform .05s;
+    user-select:none; touch-action:none; white-space:nowrap; flex:0 0 auto;
+  }
+  .row input{min-width:0}
+  button:hover{background:#243044; border-color:#3a475c}
+  button:active{transform:scale(.97)}
+  button:disabled{opacity:.45; cursor:not-allowed; transform:none}
+  button.primary{background:var(--accent2); border-color:var(--accent2)}
+  button.primary:hover{background:var(--accent)}
+  button.danger{color:#fecaca; border-color:rgba(239,68,68,.45)}
+  button.ghost{background:transparent}
+
+  /* PTZ pad */
+  .pad{display:grid; grid-template-columns:repeat(3, 64px); grid-template-rows:repeat(3, 64px); gap:8px; justify-content:center; margin:4px 0 10px}
+  .pad button{font-size:20px; display:flex; align-items:center; justify-content:center; padding:0; border-radius:14px}
+  .pad button.center{font-size:12px}
+  .pad .empty{visibility:hidden}
+
+  .pos{display:flex; gap:10px; justify-content:center; font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted)}
+  .pos b{color:var(--text); font-size:15px; font-weight:600}
+
+  .presets{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px}
+  .chip{display:inline-flex; align-items:center; gap:4px; background:var(--panel2); border:1px solid var(--border); border-radius:999px; padding:4px 6px 4px 10px; font-size:12px}
+  .chip button{border:0; background:transparent; padding:2px 4px; font-size:12px; border-radius:6px; color:var(--muted)}
+  .chip button:hover{color:var(--text); background:#2a3648}
+
+  #talkBtn{width:100%; padding:14px; font-size:15px; font-weight:600; border-radius:12px; background:#2b2f3a; border-color:#3a4252}
+  #talkBtn.active{background:var(--danger); border-color:var(--danger); color:#fff; animation:pulse 1.2s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}70%{box-shadow:0 0 0 12px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
+
+  .toast{position:fixed; left:50%; bottom:22px; transform:translateX(-50%); background:#1f2937; border:1px solid var(--border);
+    color:var(--text); padding:8px 14px; border-radius:10px; font-size:13px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:10; max-width:80vw}
+  .toast.show{opacity:1}
+
+  @media (max-width: 900px){
+    .app{flex-direction:column}
+    .right{flex:1 1 auto; width:100%}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="left">
+    <header class="bar">
+      <h1>小米 C500 Pro 控制台</h1>
+      <span id="status" class="badge">未连接</span>
+      <span class="spacer"></span>
+      <label class="badge" style="display:flex;gap:6px;align-items:center">流
+        <select id="streamSel" title="选择 go2rtc 里的视频流"></select>
+      </label>
+    </header>
+
+    <div class="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="overlay">
+        <button id="soundBtn" class="ghost" title="开启/关闭监听声音">🔇 声音</button>
+        <span class="hint grow" id="stageHint">视频走 WebRTC；点「声音」开启监听</span>
+        <button id="reloadBtn" class="ghost" title="重新连接视频流">↻ 重连</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="card">
+      <h2>云台控制</h2>
+      <div class="pad">
+        <span class="empty"></span>
+        <button data-op="3" title="上 (operation=3)">▲</button>
+        <span class="empty"></span>
+        <button data-op="1" title="左 (operation=1)">◀</button>
+        <button id="calibBtn" class="center" title="云台校准/归位 (operation=5)">校准</button>
+        <button data-op="2" title="右 (operation=2)">▶</button>
+        <span class="empty"></span>
+        <button data-op="4" title="下 (operation=4)">▼</button>
+        <span class="empty"></span>
+      </div>
+      <div class="pos">水平 <b id="posA">–</b> · 俯仰 <b id="posE">–</b> <span style="font-size:11px">(1–101)</span></div>
+    </div>
+
+    <div class="card">
+      <h2>对讲（摄像头扬声器）</h2>
+      <button id="talkBtn">按住说话</button>
+      <div class="hint" style="margin-top:8px" id="talkHint">首次按住会请求麦克风权限；松开即停。需用 http://localhost 打开本页。</div>
+    </div>
+
+    <div class="card">
+      <h2>绝对定位</h2>
+      <div class="row">
+        <span class="hint" style="width:34px">水平</span>
+        <input id="absA" class="grow" type="number" min="1" max="101" value="50">
+        <span class="hint" style="width:34px">俯仰</span>
+        <input id="absE" class="grow" type="number" min="1" max="101" value="50">
+        <button id="absGo" class="primary">转到</button>
+      </div>
+      <div class="hint" style="margin-top:6px">按步进转动到目标角度，跨度大时要几十秒。</div>
+    </div>
+
+    <div class="card">
+      <h2>预置位</h2>
+      <div class="row">
+        <input id="presetName" class="grow" type="text" placeholder="预置位名称，如 门口" maxlength="64">
+        <button id="presetSave" title="把当前角度保存为预置位">保存当前</button>
+      </div>
+      <div id="presetList" class="presets"><span class="hint">暂无预置位</span></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const params = new URLSearchParams(location.search);
+  const API_BASE = (params.get('api') || '').replace(/\/+$/, '');   // '' = 同源（由 go2rtc static_dir 提供本页）
+
+  const $ = id => document.getElementById(id);
+  const video = $('video'), statusEl = $('status'), streamSel = $('streamSel');
+  const posA = $('posA'), posE = $('posE');
+  const talkBtn = $('talkBtn'), soundBtn = $('soundBtn'), toastEl = $('toast');
+
+  let src = params.get('src') || '';
+  let pc = null, ws = null, audioTransceiver = null, videoTransceiver = null;
+  let micTrack = null, talking = false;
+  let closedByUs = false, reconnectTimer = null, posTimer = null, toastTimer = null;
+  let busy = false; // 绝对定位/校准进行中
+
+  const api = p => API_BASE ? API_BASE + '/' + p : p;
+
+  function toast(msg, ms = 2600) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+  }
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = 'badge' + (kind ? ' ' + kind : '');
+  }
+  async function http(method, path) {
+    const r = await fetch(api(path), { method });
+    const text = await r.text();
+    if (!r.ok) throw new Error(text || ('HTTP ' + r.status));
+    return text;
+  }
+
+  /* ---------------- 流列表 ---------------- */
+  async function loadStreams() {
+    try {
+      const r = await fetch(api('api/streams'));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const data = await r.json();
+      const names = Object.keys(data || {});
+      streamSel.innerHTML = '';
+      if (!names.length) {
+        const o = document.createElement('option');
+        o.value = ''; o.textContent = '(配置里没有流)';
+        streamSel.append(o);
+        return;
+      }
+      for (const n of names) {
+        const o = document.createElement('option');
+        o.value = n; o.textContent = n;
+        streamSel.append(o);
+      }
+      if (!src || !names.includes(src)) src = names[0];
+      streamSel.value = src;
+    } catch (e) {
+      setStatus('go2rtc 未响应', 'err');
+      toast('读取流列表失败：' + e.message);
+    }
+  }
+
+  /* ---------------- WebRTC 视频 + 对讲 ---------------- */
+  function wsUrl() {
+    if (API_BASE) {
+      return API_BASE.replace(/^http/, 'ws') + '/api/ws?src=' + encodeURIComponent(src);
+    }
+    const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    return proto + location.host + '/api/ws?src=' + encodeURIComponent(src);
+  }
+
+  async function sendOffer() {
+    if (!pc || !ws || ws.readyState !== 1) return;
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    ws.send(JSON.stringify({ type: 'webrtc/offer', value: pc.localDescription.sdp }));
+  }
+
+  function cleanupPeer() {
+    closedByUs = true;
+    if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+    if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+    audioTransceiver = videoTransceiver = null;
+    if (micTrack) { try { micTrack.stop(); } catch (e) {} micTrack = null; }
+    talking = false;
+    updateTalkUI();
+  }
+
+  function scheduleReconnect() {
+    if (closedByUs) return;
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => connect(), 3000);
+  }
+
+  async function connect() {
+    cleanupPeer();
+    closedByUs = false;
+    clearTimeout(reconnectTimer);
+    setStatus('连接中…');
+
+    pc = new RTCPeerConnection({
+      iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }]
+    });
+    audioTransceiver = pc.addTransceiver('audio', { direction: 'recvonly' });
+    videoTransceiver = pc.addTransceiver('video', { direction: 'recvonly' });
+    video.srcObject = new MediaStream([videoTransceiver.receiver.track, audioTransceiver.receiver.track]);
+
+    pc.addEventListener('connectionstatechange', () => {
+      if (!pc) return;
+      if (pc.connectionState === 'connected') setStatus('已连接', 'ok');
+      else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
+        setStatus('已断开', 'err');
+        scheduleReconnect();
+      }
+    });
+
+    ws = new WebSocket(wsUrl());
+    ws.addEventListener('open', () => {
+      pc.addEventListener('icecandidate', ev => {
+        if (ev.candidate && ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'webrtc/candidate', value: ev.candidate.candidate }));
+        }
+      });
+      sendOffer().catch(e => toast('协商失败：' + e.message));
+    });
+    ws.addEventListener('message', async ev => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (msg.type === 'webrtc/answer') {
+        try { await pc.setRemoteDescription({ type: 'answer', sdp: msg.value }); }
+        catch (e) { toast('设置 SDP 失败：' + e.message); }
+      } else if (msg.type === 'webrtc/candidate') {
+        try { await pc.addIceCandidate({ candidate: msg.value, sdpMid: '0' }); } catch (e) {}
+      } else if (msg.type === 'error') {
+        setStatus('错误', 'err');
+        toast('go2rtc：' + msg.value);
+      }
+    });
+    ws.addEventListener('close', () => {
+      if (pc && pc.connectionState !== 'connected') setStatus('已断开', 'err');
+      scheduleReconnect();
+    });
+    ws.addEventListener('error', () => {});
+  }
+
+  /* ---------------- 对讲：按住说话 ---------------- */
+  function updateTalkUI() {
+    talkBtn.classList.toggle('active', talking);
+    talkBtn.textContent = talking ? '正在讲话…（松开结束）' : '按住说话';
+  }
+
+  async function startTalk() {
+    if (talking) return;
+    if (!pc || !audioTransceiver || !ws || ws.readyState !== 1) { toast('视频还没连上，稍后再试'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('当前页面不是安全上下文，浏览器禁用了麦克风（请用 http://localhost 打开）');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      micTrack = stream.getAudioTracks()[0];
+      await audioTransceiver.sender.replaceTrack(micTrack);
+      audioTransceiver.direction = 'sendrecv';
+      talking = true;
+      updateTalkUI();
+      await sendOffer();   // 重协商，把麦克风音频发给摄像头扬声器
+    } catch (e) {
+      toast('打开麦克风失败：' + (e && e.message ? e.message : e));
+      stopTalk();
+    }
+  }
+
+  async function stopTalk() {
+    if (!talking) return;
+    talking = false;
+    updateTalkUI();
+    try {
+      await audioTransceiver.sender.replaceTrack(null);
+      audioTransceiver.direction = 'recvonly';
+      if (micTrack) { micTrack.stop(); micTrack = null; }
+      await sendOffer();   // 重协商，关闭上行音频
+    } catch (e) {}
+  }
+
+  talkBtn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    talkBtn.setPointerCapture && talkBtn.setPointerCapture(e.pointerId);
+    startTalk();
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave'].forEach(t =>
+    talkBtn.addEventListener(t, () => stopTalk()));
+  window.addEventListener('blur', () => stopTalk());
+  talkBtn.addEventListener('contextmenu', e => e.preventDefault());
+
+  /* ---------------- 声音开关 ---------------- */
+  soundBtn.addEventListener('click', async () => {
+    video.muted = !video.muted;
+    soundBtn.textContent = video.muted ? '🔇 声音' : '🔊 声音';
+    try { await video.play(); } catch (e) {}
+  });
+
+  /* ---------------- 云台：方向键（按住连发） ---------------- */
+  let holdTimer = null, holdInterval = null;
+  async function motorStep(op) {
+    if (busy) return;
+    try {
+      await http('POST', 'api/xiaomi/motor?src=' + encodeURIComponent(src) + '&operation=' + op);
+      setTimeout(refreshPosition, 350);
+    } catch (e) {
+      toast('云台：' + e.message);
+    }
+  }
+  document.querySelectorAll('.pad button[data-op]').forEach(btn => {
+    const op = btn.dataset.op;
+    const start = e => {
+      e.preventDefault();
+      if (busy) return;
+      btn.setPointerCapture && btn.setPointerCapture(e.pointerId);
+      motorStep(op);
+      clearInterval(holdInterval);
+      holdInterval = setInterval(() => motorStep(op), 420);
+    };
+    const stop = () => { clearInterval(holdInterval); holdInterval = null; };
+    btn.addEventListener('pointerdown', start);
+    ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave'].forEach(t => btn.addEventListener(t, stop));
+    btn.addEventListener('contextmenu', e => e.preventDefault());
+  });
+
+  /* ---------------- 位置读数 ---------------- */
+  async function refreshPosition() {
+    if (!src) return;
+    try {
+      const r = await fetch(api('api/xiaomi/motor/position?src=' + encodeURIComponent(src)));
+      if (!r.ok) throw new Error(await r.text());
+      const j = await r.json();
+      posA.textContent = j.angle ?? '–';
+      posE.textContent = j.elevation ?? '–';
+    } catch (e) {
+      posA.textContent = '–';
+      posE.textContent = '–';
+    }
+  }
+
+  /* ---------------- 校准 ---------------- */
+  $('calibBtn').addEventListener('click', async () => {
+    if (busy) return;
+    if (!confirm('云台会转动并重新校准/归位，确定继续？')) return;
+    busy = true; setPadDisabled(true);
+    toast('正在校准，请稍候…', 4000);
+    try {
+      await http('POST', 'api/xiaomi/motor/calibrate?src=' + encodeURIComponent(src));
+      toast('校准完成');
+    } catch (e) {
+      toast('校准失败：' + e.message);
+    } finally {
+      busy = false; setPadDisabled(false);
+      refreshPosition();
+    }
+  });
+
+  function setPadDisabled(v) {
+    document.querySelectorAll('.pad button, #absGo, #presetSave').forEach(b => b.disabled = v);
+  }
+
+  /* ---------------- 绝对定位 ---------------- */
+  $('absGo').addEventListener('click', async () => {
+    if (busy) return;
+    const a = parseInt($('absA').value, 10), el = parseInt($('absE').value, 10);
+    if (!(a >= 1 && a <= 101) || !(el >= 1 && el <= 101)) { toast('角度范围是 1–101'); return; }
+    busy = true; setPadDisabled(true);
+    toast(`正在转到 水平 ${a} / 俯仰 ${el}…`, 4000);
+    try {
+      await http('POST', `api/xiaomi/motor/position?src=${encodeURIComponent(src)}&angle=${a}&elevation=${el}`);
+      toast('已到达目标位置');
+    } catch (e) {
+      toast('定位失败：' + e.message);
+    } finally {
+      busy = false; setPadDisabled(false);
+      refreshPosition();
+    }
+  });
+
+  /* ---------------- 预置位 ---------------- */
+  async function loadPresets() {
+    const box = $('presetList');
+    try {
+      const r = await fetch(api('api/xiaomi/motor/presets?src=' + encodeURIComponent(src)));
+      if (!r.ok) throw new Error(await r.text());
+      const data = await r.json();
+      const names = Object.keys(data || {});
+      box.innerHTML = '';
+      if (!names.length) { box.innerHTML = '<span class="hint">暂无预置位</span>'; return; }
+      for (const name of names) {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        const go = document.createElement('button');
+        go.className = 'ghost';
+        go.style.cssText = 'border:0;background:transparent;color:var(--text);padding:0';
+        go.textContent = name;
+        go.title = `前往 ${name}（水平 ${data[name][0]} / 俯仰 ${data[name][1]}）`;
+        go.addEventListener('click', async () => {
+          if (busy) return;
+          busy = true; setPadDisabled(true);
+          toast(`正在前往「${name}」…`, 4000);
+          try {
+            await http('POST', `api/xiaomi/motor/presets?src=${encodeURIComponent(src)}&name=${encodeURIComponent(name)}`);
+            toast('已到达');
+          } catch (e) { toast('前往失败：' + e.message); }
+          finally { busy = false; setPadDisabled(false); refreshPosition(); }
+        });
+        const del = document.createElement('button');
+        del.textContent = '×';
+        del.title = '删除预置位';
+        del.addEventListener('click', async () => {
+          try {
+            await http('DELETE', `api/xiaomi/motor/presets?src=${encodeURIComponent(src)}&name=${encodeURIComponent(name)}`);
+            loadPresets();
+          } catch (e) { toast('删除失败：' + e.message); }
+        });
+        chip.append(go, del);
+        box.append(chip);
+      }
+    } catch (e) {
+      box.innerHTML = '<span class="hint">读取预置位失败</span>';
+    }
+  }
+
+  $('presetSave').addEventListener('click', async () => {
+    const name = $('presetName').value.trim();
+    if (!name) { toast('先输入预置位名称'); return; }
+    try {
+      await http('PUT', `api/xiaomi/motor/presets?src=${encodeURIComponent(src)}&name=${encodeURIComponent(name)}`);
+      $('presetName').value = '';
+      toast(`已保存预置位「${name}」`);
+      loadPresets();
+    } catch (e) { toast('保存失败：' + e.message); }
+  });
+
+  /* ---------------- 切换流 / 重连 ---------------- */
+  streamSel.addEventListener('change', () => {
+    src = streamSel.value;
+    posA.textContent = posE.textContent = '–';
+    connect();
+    loadPresets();
+    refreshPosition();
+  });
+  $('reloadBtn').addEventListener('click', () => connect());
+
+  /* ---------------- 启动 ---------------- */
+  (async function init() {
+    await loadStreams();
+    if (!src) { setStatus('没有可用的流', 'err'); return; }
+    connect();
+    refreshPosition();
+    loadPresets();
+    clearInterval(posTimer);
+    posTimer = setInterval(() => { if (!busy && !document.hidden) refreshPosition(); }, 2500);
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# 构建上下文排除项：镜像里不需要的东西
+# 真实配置（含小米账号 token / RTSP 密码）不进镜像，运行时由 compose 挂载
+go2rtc.yaml
+go2rtc.yaml.bak
+*.local.yaml
+
+# 编译产物：镜像里从源码编译，不用本地产物
+*.exe
+go2rtc-ptz-linux-*
+/dist/
+/build/
+.tools/
+
+# 仓库元数据、脚本、文档
+.git
+.github
+scripts
+*.md
+Dockerfile
+docker-compose*.yml
+.dockerignore

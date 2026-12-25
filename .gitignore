@@ -1,0 +1,27 @@
+# ---- 本地真实配置（含小米账号 token、RTSP 密码，绝对不要提交）----
+go2rtc.yaml
+go2rtc.yaml.bak
+go2rtc.local.yaml
+*.local.yaml
+
+# ---- 本地环境变量（Docker 构建参数）----
+.env
+
+# ---- 编译产物（用 scripts/build.sh 或 GitHub Releases 获取）----
+*.exe
+go2rtc-ptz-linux-*
+/dist/
+/build/
+.tools/
+
+# ---- 临时目录 ----
+.tmp*/
+node_modules/
+__pycache__/
+*.log
+
+# ---- 系统 / 编辑器 ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
