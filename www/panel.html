@@ -172,7 +172,7 @@
   let src = params.get('src') || '';
   let pc = null, ws = null, audioTransceiver = null, videoTransceiver = null;
   let micTrack = null, talking = false;
-  let closedByUs = false, reconnectTimer = null, posTimer = null, toastTimer = null, videoCheckTimer = null;
+  let connId = 0, reconnectTimer = null, posTimer = null, toastTimer = null, videoCheckTimer = null;
   let busy = false; // 绝对定位/校准进行中
 
   const api = p => API_BASE ? API_BASE + '/' + p : p;
@@ -248,21 +248,23 @@
   }
 
   function cleanupPeer() {
-    closedByUs = true;
+    // 只清理当前连接；旧 ws/pc 的迟到事件靠 connId 判断后忽略
     if (ws) { try { ws.close(); } catch (e) {} ws = null; }
     if (pc) { try { pc.close(); } catch (e) {} pc = null; }
     audioTransceiver = videoTransceiver = null;
     if (micTrack) { try { micTrack.stop(); } catch (e) {} micTrack = null; }
     talking = false;
+    clearTimeout(reconnectTimer);
     clearTimeout(videoCheckTimer);
     stageHint.textContent = STAGE_HINT;
     updateTalkUI();
   }
 
-  function scheduleReconnect() {
-    if (closedByUs) return;
+  /* 只有「当前这次连接」掉线才安排重连；旧连接残留的 close/state 事件一律忽略 */
+  function scheduleReconnect(id) {
+    if (id !== connId) return;
     clearTimeout(reconnectTimer);
-    reconnectTimer = setTimeout(() => connect(), 3000);
+    reconnectTimer = setTimeout(() => { if (id === connId) connect(); }, 3000);
   }
 
   /* 远端 SDP 里出现的编码名（如 H264 / H265 / OPUS / PCMA） */
@@ -350,59 +352,65 @@
   video.addEventListener('resize', onVideoPlaying);
 
   async function connect() {
+    const id = ++connId;   // 本次连接的编号；之后所有回调都先核对 id，避免旧连接事件干扰新连接
     cleanupPeer();
-    closedByUs = false;
-    clearTimeout(reconnectTimer);
     setStatus('连接中…');
+    stageHint.textContent = '正在连接 go2rtc…（首次连接需等 ffmpeg 转码源启动，可能要几秒）';
 
-    pc = new RTCPeerConnection({
+    const myPc = new RTCPeerConnection({
       iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }]
     });
-    audioTransceiver = pc.addTransceiver('audio', { direction: 'recvonly' });
-    videoTransceiver = pc.addTransceiver('video', { direction: 'recvonly' });
+    pc = myPc;
+    audioTransceiver = myPc.addTransceiver('audio', { direction: 'recvonly' });
+    videoTransceiver = myPc.addTransceiver('video', { direction: 'recvonly' });
     video.srcObject = new MediaStream([videoTransceiver.receiver.track, audioTransceiver.receiver.track]);
 
-    pc.addEventListener('connectionstatechange', () => {
-      if (!pc) return;
-      if (pc.connectionState === 'connected') {
+    myPc.addEventListener('connectionstatechange', () => {
+      if (id !== connId || pc !== myPc) return;
+      if (myPc.connectionState === 'connected') {
+        clearTimeout(reconnectTimer);
         setStatus('已连接', 'ok');
         attachVideo();
         clearTimeout(videoCheckTimer);
         videoCheckTimer = setTimeout(checkVideoFrame, 8000);
-      } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
+      } else if (myPc.connectionState === 'failed' || myPc.connectionState === 'disconnected' || myPc.connectionState === 'closed') {
         clearTimeout(videoCheckTimer);
         setStatus('已断开', 'err');
-        scheduleReconnect();
+        scheduleReconnect(id);
       }
     });
 
-    ws = new WebSocket(wsUrl());
-    ws.addEventListener('open', () => {
-      pc.addEventListener('icecandidate', ev => {
-        if (ev.candidate && ws && ws.readyState === 1) {
-          ws.send(JSON.stringify({ type: 'webrtc/candidate', value: ev.candidate.candidate }));
+    const myWs = new WebSocket(wsUrl());
+    ws = myWs;
+    myWs.addEventListener('open', () => {
+      if (id !== connId) return;
+      myPc.addEventListener('icecandidate', ev => {
+        if (id === connId && ev.candidate && myWs.readyState === 1) {
+          myWs.send(JSON.stringify({ type: 'webrtc/candidate', value: ev.candidate.candidate }));
         }
       });
       sendOffer().catch(e => toast('协商失败：' + e.message));
     });
-    ws.addEventListener('message', async ev => {
+    myWs.addEventListener('message', async ev => {
+      if (id !== connId) return;
       let msg;
       try { msg = JSON.parse(ev.data); } catch (e) { return; }
       if (msg.type === 'webrtc/answer') {
-        try { await pc.setRemoteDescription({ type: 'answer', sdp: msg.value }); }
+        try { await myPc.setRemoteDescription({ type: 'answer', sdp: msg.value }); }
         catch (e) { toast('设置 SDP 失败：' + e.message); }
       } else if (msg.type === 'webrtc/candidate') {
-        try { await pc.addIceCandidate({ candidate: msg.value, sdpMid: '0' }); } catch (e) {}
+        try { await myPc.addIceCandidate({ candidate: msg.value, sdpMid: '0' }); } catch (e) {}
       } else if (msg.type === 'error') {
         setStatus('错误', 'err');
         toast('go2rtc：' + msg.value);
       }
     });
-    ws.addEventListener('close', () => {
-      if (pc && pc.connectionState !== 'connected') setStatus('已断开', 'err');
-      scheduleReconnect();
+    myWs.addEventListener('close', () => {
+      if (id !== connId) return;   // 我们自己调用 connect() 关闭的旧连接，忽略它的 close 事件（否则会 3 秒循环重连）
+      if (myPc.connectionState !== 'connected') setStatus('已断开', 'err');
+      scheduleReconnect(id);
     });
-    ws.addEventListener('error', () => {});
+    myWs.addEventListener('error', () => {});
   }
 
   /* ---------------- 对讲：按住说话 ---------------- */
