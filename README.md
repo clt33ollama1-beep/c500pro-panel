@@ -103,14 +103,14 @@ go2rtc 的 `xiaomi://` 源要能取流，先得在 go2rtc 里**登录你的小�
    | `info` | 小米云记录的局域网地址和 MAC | `ip: 192.168.1.123, mac: AA:BB:...` |
    | `url` | **完整流地址，直接复制** | `xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03` |
 
-4. 把 `url` 整条复制到 `config/go2rtc.yaml` 的 `streams:` 下，起个流名（面板右上角下拉框显示的就是流名）：
+4. 把 `url` 整条复制到 `config/go2rtc.yaml` 的 `streams:` 下，起个流名（面板右上角下拉框显示的就是流名，比如 `3K`）：
 
    ```yaml
    streams:
-     xiaomi_1: xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03
+     3K: xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03
    ```
 
-   如果浏览器画面黑屏（摄像头是 H.265），把这条流改成双源写法、用 ffmpeg 转 H.264（`ffmpeg:` 后面写本流自己的名字 `xiaomi_1`，不要另建辅助流），完整写法见下面「已连接但画面黑屏（H.265 → H.264 转码）」和 `config/go2rtc.example.yaml`。
+   如果浏览器画面黑屏（摄像头是 H.265），把这条流改成双源写法、用 ffmpeg 转 H.264（`ffmpeg:` 后面写本流自己的名字 `3K`，不要另建辅助流），完整写法见下面「已连接但画面黑屏（H.265 → H.264 转码）」和 `config/go2rtc.example.yaml`。
 
 **表格里 IP 不对或为空怎么办**：`info` 里的 IP 是小米云记的 `localip`，可能过期。去路由器 DHCP 客户端列表找主机名形如 `chuangmi_camera_xxxx` 的那条（或米家 App → 摄像头 → 设备信息），把 `url` 里 `@` 后面的 IP 换成真实的。**强烈建议在路由器里给摄像头做 DHCP 静态绑定**（比如固定 `192.168.1.123`），否则 IP 一变，流地址和面板都得跟着改。
 
@@ -118,8 +118,8 @@ go2rtc 的 `xiaomi://` 源要能取流，先得在 go2rtc 里**登录你的小�
 
 ### 3. 先验证流能出画面，再开面板
 
-- 浏览器打开 `http://localhost:1984/webrtc.html?src=xiaomi_1`（或 `stream.html?src=xiaomi_1`），能出画面说明 token、DID、IP 都对了；
-- 或 VLC 打开 `rtsp://admin:密码@localhost:8553/xiaomi_1`（RTSP 账号密码在 `config/go2rtc.yaml` 的 `rtsp:` 段）；
+- 浏览器打开 `http://localhost:1984/webrtc.html?src=3K`（或 `stream.html?src=3K`），能出画面说明 token、DID、IP 都对了；
+- 或 VLC 打开 `rtsp://admin:密码@localhost:8553/3K`（RTSP 账号密码在 `config/go2rtc.yaml` 的 `rtsp:` 段）；
 - 然后打开 `http://localhost:1984/panel.html`，右上角选流即可。
 
 ### 关于「小米账号过期」的实话
@@ -302,11 +302,11 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 
 ```yaml
 streams:
-  xiaomi_1:
-    # 1) ffmpeg 源：引用本流自己的名字 xiaomi_1，把原始源的 H.265 转成 H.264
+  3K:
+    # 1) ffmpeg 源：引用本流自己的名字 3K，把原始源的 H.265 转成 H.264
     #    （go2rtc 会自动跳过"自己引用自己"的递归，只把原始 xiaomi 源喂给 ffmpeg）
     # 2) 原始 xiaomi 源：subtype=3 取 3K，同时提供音频监听 + 「按住说话」的反向音频（ffmpeg 源不带反向音频）
-    - "ffmpeg:xiaomi_1#video=-c:v libx264 -g 50 -profile:v high -level:v 5.1 -preset:v superfast -tune:v zerolatency -pix_fmt:v yuv420p"
+    - "ffmpeg:3K#video=-c:v libx264 -g 50 -profile:v high -level:v 5.1 -preset:v superfast -tune:v zerolatency -pix_fmt:v yuv420p"
     - "xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03&subtype=3"
 ```
 
@@ -315,8 +315,8 @@ streams:
 - **分辨率（subtype）**：URL 末尾的 `&subtype=N` 选画质。C500 Pro（`chuangmi.camera.061a03`）实测：`subtype=1` → 848×480，`subtype=2` → 1920×1080（不写 subtype 时 go2rtc 的默认），`subtype=3`（4/5 同）→ **2960×1666（3K）**。其他型号的取值见 go2rtc 的 `internal/xiaomi/DEVICES.md`。
 - **3K 要改 H.264 level**：go2rtc 内置的 `#video=h264` 参数写死了 `-level:v 4.1`，2960×1666 超出 level 4.1 的分辨率上限（x264 会警告 `frame MB size > level limit`）。所以 3K 时用自定义的 `#video=-c:v libx264 ... -level:v 5.1 ...`（`#video=` 后面不是内置名字时，整串会原样作为 ffmpeg 参数）；如果只需 1080p，直接用 `#video=h264#width=1920#height=1080` 即可。
 - **性能**：3K `superfast` 转码约 0.5～1 个 CPU 核，WebRTC 局域网带宽约 4～6 Mbps。主机吃力时在 ffmpeg 行末尾加 `#width=1920#height=1080`（或 `#width=2304#height=1296`）降一档，或在 `#video=` 参数里换成硬件编码（如 `-c:v h264_vaapi`/`h264_nvenc`/`h264_qsv`）。
-- `ffmpeg:` 后面写的必须是**本流自己的流名**（上面两处都是 `xiaomi_1`）。**不要**另建 `xiaomi_1g` 之类的辅助流再让 ffmpeg 去引用它——那样会再连一次摄像头（两条 P2P 连接），而且辅助流名漏定义时就会复现「已连接但没视频」：`/api/streams` 里 ffmpeg 源没有 `receivers`，面板只收到音频。
-- 同一台摄像头**只保留一条流**：摄像头同一时间只允许一个会话，别把同一台摄像头写成 `xiaomi_1`、`xiaomi_2` 两条（会互相抢会话/多开连接）。
+- `ffmpeg:` 后面写的必须是**本流自己的流名**（上面两处都是 `3K`；流名可任意起，改流名时这两处要一起改）。**不要**另建辅助流（比如 `xiaomi_1g`）再让 ffmpeg 去引用它——那样会再连一次摄像头（两条 P2P 连接），而且辅助流名漏定义时就会复现「已连接但没视频」：`/api/streams` 里 ffmpeg 源没有 `receivers`，面板只收到音频。
+- 同一台摄像头**只保留一条流**：摄像头同一时间只允许一个会话，别把同一台摄像头写成两条流（会互相抢会话/多开连接）。
 - 如果日志/`/api/streams` 显示 ffmpeg 源一直起不来，先确认运行机器上 `ffmpeg` 可用：Docker 镜像里已自带；Windows 原生运行需要 `ffmpeg` 在 PATH 里（`ffmpeg -version` 能跑）。
 - 转码跑通后，面板左下角会显示分辨率与编码（3K 时应为 `2960×1666 · H.264`）。少数新版 Chrome 在 Windows 上支持 HEVC 硬解，可能直接走原始 H.265 也能出画面，但换浏览器（Edge 等）就黑屏，所以统一用转码流最稳。
 
