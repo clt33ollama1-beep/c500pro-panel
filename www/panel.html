@@ -164,13 +164,15 @@
 
   const $ = id => document.getElementById(id);
   const video = $('video'), statusEl = $('status'), streamSel = $('streamSel');
+  const stageHint = $('stageHint');
+  const STAGE_HINT = '视频走 WebRTC；点「声音」开启监听';
   const posA = $('posA'), posE = $('posE');
   const talkBtn = $('talkBtn'), soundBtn = $('soundBtn'), toastEl = $('toast');
 
   let src = params.get('src') || '';
   let pc = null, ws = null, audioTransceiver = null, videoTransceiver = null;
   let micTrack = null, talking = false;
-  let closedByUs = false, reconnectTimer = null, posTimer = null, toastTimer = null;
+  let closedByUs = false, reconnectTimer = null, posTimer = null, toastTimer = null, videoCheckTimer = null;
   let busy = false; // 绝对定位/校准进行中
 
   const api = p => API_BASE ? API_BASE + '/' + p : p;
@@ -252,6 +254,8 @@
     audioTransceiver = videoTransceiver = null;
     if (micTrack) { try { micTrack.stop(); } catch (e) {} micTrack = null; }
     talking = false;
+    clearTimeout(videoCheckTimer);
+    stageHint.textContent = STAGE_HINT;
     updateTalkUI();
   }
 
@@ -260,6 +264,68 @@
     clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(() => connect(), 3000);
   }
+
+  /* 远端 SDP 里出现的编码名（如 H264 / H265 / OPUS / PCMA） */
+  function remoteCodecs() {
+    try {
+      const sdp = (pc && pc.remoteDescription && pc.remoteDescription.sdp) || '';
+      const out = new Set();
+      for (const line of sdp.split(/\r?\n/)) {
+        const m = line.match(/^a=rtpmap:[0-9]+ ([^/]+)[/]/i);
+        if (m) out.add(m[1].toUpperCase());
+      }
+      return [...out];
+    } catch (e) { return []; }
+  }
+
+  function videoCodecLabel() {
+    const cs = remoteCodecs();
+    const map = { H264: 'H.264', AVC1: 'H.264', H265: 'H.265', HEVC: 'H.265', VP8: 'VP8', VP9: 'VP9', AV1: 'AV1' };
+    for (const name of ['H264', 'AVC1', 'VP8', 'VP9', 'AV1', 'H265', 'HEVC']) {
+      if (cs.includes(name)) return map[name];
+    }
+    return '';
+  }
+
+  /* 连接建立后再用 receiver 轨道重建 MediaStream 并主动 play()（与 go2rtc 自带播放器一致） */
+  function attachVideo() {
+    if (!pc) return;
+    const tracks = pc.getReceivers().map(r => r.track).filter(Boolean);
+    if (!tracks.length) return;
+    const stream = new MediaStream(tracks);
+    if (video.srcObject !== stream) video.srcObject = stream;
+    video.play().catch(() => {});
+  }
+
+  function onVideoPlaying() {
+    if (!pc || pc.connectionState !== 'connected') return;
+    setStatus('已连接', 'ok');
+    if (video.videoWidth > 0) {
+      const codec = videoCodecLabel();
+      stageHint.textContent = `${video.videoWidth}×${video.videoHeight}${codec ? ' · ' + codec : ''} · 点「声音」开启监听`;
+    }
+  }
+
+  /* 已连接但迟迟没有视频帧：多半是编码不匹配（H.265）或 go2rtc 没产出视频轨 */
+  function checkVideoFrame() {
+    if (!pc || pc.connectionState !== 'connected' || video.videoWidth > 0) return;
+    const cs = remoteCodecs();
+    const vcs = cs.filter(n => ['H264', 'AVC1', 'H265', 'HEVC', 'VP8', 'VP9', 'AV1'].includes(n));
+    let msg;
+    if (!vcs.length) {
+      msg = '已连接但远端没有视频轨：检查 go2rtc 的流配置和日志';
+    } else if ((vcs.includes('H265') || vcs.includes('HEVC')) && !vcs.includes('H264') && !vcs.includes('AVC1')) {
+      msg = '已连接但无画面：摄像头输出 H.265，Chrome 的 WebRTC 解不了。请在 go2rtc 里用 ffmpeg 把视频转成 H.264（见 README「已连接但画面黑屏」）';
+    } else {
+      msg = '已连接但没收到视频帧（远端编码 ' + vcs.join('/') + '）：点「重连」重试，仍不行看 go2rtc 日志';
+    }
+    setStatus('无画面', 'err');
+    stageHint.textContent = msg;
+    toast(msg, 7000);
+  }
+
+  video.addEventListener('playing', onVideoPlaying);
+  video.addEventListener('resize', onVideoPlaying);
 
   async function connect() {
     cleanupPeer();
@@ -276,8 +342,13 @@
 
     pc.addEventListener('connectionstatechange', () => {
       if (!pc) return;
-      if (pc.connectionState === 'connected') setStatus('已连接', 'ok');
-      else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
+      if (pc.connectionState === 'connected') {
+        setStatus('已连接', 'ok');
+        attachVideo();
+        clearTimeout(videoCheckTimer);
+        videoCheckTimer = setTimeout(checkVideoFrame, 5000);
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
+        clearTimeout(videoCheckTimer);
         setStatus('已断开', 'err');
         scheduleReconnect();
       }

@@ -273,6 +273,7 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 | `load devices` 表格为空 | 地区选错（要和米家 App 账号地区一致）；摄像头离线或已从米家删除；账号不是绑定设备那个 |
 | 有设备但 IP 是 `0.0.0.0`/连不上 | 云端 `localip` 过期，换路由器 DHCP 列表里的真实 IP；并做 DHCP 静态绑定 |
 | 画面黑屏/一直「连接中」 | 先用 `http://localhost:1984/` 自带页面或 `webrtc.html?src=<流>` 验证流本身正常；确认流名选对 |
+| 状态显示「已连接」但画面全黑 | 最常见：摄像头输出 **H.265**，Chrome 的 WebRTC 解不了 H.265（go2rtc 自带页面能看是因为它回退到 MSE）。面板 5 秒后会在画面底部提示并显示远端编码；按下面「已连接但画面黑屏」把视频用 ffmpeg 转成 H.264 |
 | 日志里小米鉴权失败/`invalid token` | token 过期或被风控：打开 `add.html` 重新登录小米账号（覆盖 `xiaomi:` 段），再重启 go2rtc |
 | 小米流偶发连不上 | 确认运行机器能上外网（换密钥要联网）、和摄像头同网段、防火墙允许 go2rtc 入站 UDP；必要时 `log: level: debug` 看 `[xiaomi]` 日志 |
 | 云台提示 `stream not found` | 面板选的流名在 `go2rtc.yaml` 里不存在，右上角重新选 |
@@ -285,6 +286,33 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 | Docker：`go2rtc.yaml` 是个文件夹 / 日志报 `is a directory` | 旧编排单挂文件时 Docker 自动建的。`docker compose down` → 删掉那个空文件夹 → `cp config/go2rtc.example.yaml config/go2rtc.yaml`（或把原来的 yaml 放进 `config/`）→ `docker compose up -d`。新版挂的是 `./config` 目录，不会再出现 |
 | Docker：启动就退出 | `docker compose logs` 看是不是 yaml 语法错（`docker compose config` 可检查编排）；用新版挂载后配置文件不存在也会正常启动（空配置） |
 | Docker：`docker compose up` 卡在构建 | 首次要拉 `golang` / `alpine` 镜像、拉上游源码、下 Go 模块；国内可配 Docker 镜像加速源，或按「Docker 运行」加 `--build-arg GOPROXY=...` / `GO2RTC_REPO=...` |
+
+### 已连接但画面黑屏（H.265 → H.264 转码）
+
+不少小米摄像头（包括 2K/2.5K 的 C500 Pro）主码流是 **H.265**。go2rtc 能把它转给 MSE（go2rtc 自带页面，依赖浏览器 HEVC 硬解），但 **WebRTC 里 Chrome 不支持 H.265**：协商时视频轨匹配不上，只剩音频轨，于是面板显示「已连接」、能控云台，画面却一直是黑的。
+
+面板会读远端 SDP 里的编码并在 5 秒后提示；也可以在流运行时看 go2rtc 的 `/api/streams?src=<流>`，里面 `codec_name` 是 `H265` 就确定了。解决办法是让 go2rtc 用 ffmpeg 把视频转成 H.264：
+
+```yaml
+streams:
+  # 原始流（H.265 + 音频 + 对讲反向音频），只给转码/音频用，面板里别选它
+  xiaomi_1g: "xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03"
+
+  # 面板选这个：
+  #   1) 视频：ffmpeg 转 H.264（CPU 转码，720p 一般够用；有核显可加 #hardware 等参数）
+  #   2) 原始源：提供音频监听 + 「按住说话」的反向音频（ffmpeg 源不带反向音频）
+  xiaomi_1:
+    - "ffmpeg:xiaomi_1g#video=h264#width=1280#height=720"
+    - "xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03"
+```
+
+几点说明：
+
+- `ffmpeg:xiaomi_1g#video=h264#width=1280#height=720` 里的 `xiaomi_1g` 必须是**已定义的流名**（常见错误：改了流名但 ffmpeg 那行还指向旧名字，日志会报 `exec/pipe: EOF ... xiaomi_1g: No such file or directory`）。
+- 同一个流里第一条 ffmpeg 源和第二条原始源会各自连一次摄像头（两条 P2P 连接）。如果日志显示摄像头拒绝第二条连接（只有画面没有声音/对讲），就把第二条删掉，只保留 ffmpeg 转码源——代价是没有声音和对讲。
+- 转码会吃 CPU：1280×720 的 `superfast` 大概占 1 个核；想更省可以改 `#width=960#height=540` 或换 `#hardware`（需 ffmpeg 支持对应硬件编码器）。
+- Docker 镜像里已经装了 ffmpeg；Windows 原生运行需要本机 `ffmpeg` 在 PATH 里（`ffmpeg -version` 能跑）。
+- 转完在面板画面左下角会显示分辨率与编码（如 `1280×720 · H.264`），说明走通了。
 
 ## 许可与致谢
 
