@@ -14,8 +14,9 @@
 |---|---|
 | `www/panel.html` | 控制面板页面（纯静态，单文件，本项目主体） |
 | `www/` 其余文件 | go2rtc 自带网页（`config.html`、`add.html`、`webrtc-mic.html` 等），来自上游 go2rtc |
-| `start.bat` | Windows 双击启动并自动打开面板（需先把 `go2rtc-ptz.exe` 放到本目录） |
-| `go2rtc.example.yaml` | 配置示例（说明要往你现有配置里加哪一行） |
+| `start.bat` | Windows 双击启动并自动打开面板（用 `-config config\go2rtc.yaml` 启动，需先把 `go2rtc-ptz.exe` 放到本目录） |
+| `config/go2rtc.example.yaml` | 配置示例；复制为 `config/go2rtc.yaml` 后填写 |
+| `config/go2rtc.yaml` | 你的真实配置（xiaomi token、streams、预置位），不入库；`start.bat` 和 Docker 都读这个文件 |
 | `docker/go2rtc.override.yaml` | 容器专用覆盖配置（只管 WebRTC 候选地址，可用环境变量改） |
 | `Dockerfile` | 两阶段镜像：从固定 commit 编译 go2rtc-ptz → Alpine + ffmpeg 运行时 |
 | `docker-compose.yml` | 默认编排（端口映射，Windows / macOS Docker Desktop 用） |
@@ -52,7 +53,7 @@
 
 ## 准备工作（首次必做）
 
-go2rtc 的 `xiaomi://` 源要能取流，先得在 go2rtc 里**登录你的小米账号**并**从账号下读出摄像头的 DID / 型号 / IP**。这一步只需要做一次（token 失效时重做）。如果你已经有能出画面的 `go2rtc.yaml`，可直接跳到「三步用起来」。
+go2rtc 的 `xiaomi://` 源要能取流，先得在 go2rtc 里**登录你的小米账号**并**从账号下读出摄像头的 DID / 型号 / IP**。这一步只需要做一次（token 失效时重做）。如果你已经有能出画面的 `config/go2rtc.yaml`，可直接跳到「三步用起来」。
 
 ### 0. 先确认这些前提
 
@@ -67,13 +68,17 @@ go2rtc 的 `xiaomi://` 源要能取流，先得在 go2rtc 里**登录你的小�
 
 ### 1. 在 go2rtc 里登录小米账号（拿 token）
 
-1. 先启动 go2rtc（`start.bat` 或 `go2rtc-ptz.exe`），Chrome 打开 **http://localhost:1984/add.html**。
+> 还没有配置文件的话，先把示例复制一份（示例里已写好 `api.listen` 和 `static_dir`）：
+> `copy config\go2rtc.example.yaml config\go2rtc.yaml`（Linux/macOS：`cp config/go2rtc.example.yaml config/go2rtc.yaml`）。
+> Docker 用户可以跳过这步，容器缺文件也能以空配置启动。
+
+1. 先启动 go2rtc（`start.bat`，或 `go2rtc-ptz.exe -config config\go2rtc.yaml`），Chrome 打开 **http://localhost:1984/add.html**。
 2. 点页面里的 **Xiaomi** 按钮，出现登录表单。
 3. 填 **username**（小米账号，不是米家昵称）和 **password**，点 **login**。
 4. 多数情况会要求二次验证，按页面提示填：
    - 出现图形验证码 → 填图片里的字符，点 **send**；
    - 或者页面显示一个邮箱/手机号（`verify_email` / `verify_phone`）→ 去收小米发来的验证码填进去，点 **send**。
-5. 弹出 `OK` 即登录成功。go2rtc 会**自动**把账号写进 `go2rtc.yaml`：
+5. 弹出 `OK` 即登录成功。go2rtc 会**自动**把账号写进 `config/go2rtc.yaml`：
 
    ```yaml
    xiaomi:
@@ -81,7 +86,7 @@ go2rtc 的 `xiaomi://` 源要能取流，先得在 go2rtc 里**登录你的小�
    ```
 
    - 冒号左边是小米账号的 **userID**（一串数字），右边是 **token**（`V1:` 开头的一长串）。
-   - 这个 token 等价于账号登录态，**不要外传、不要提交到 git**（`.dockerignore` 已排除 `go2rtc.yaml`）。
+   - 这个 token 等价于账号登录态，**不要外传、不要提交到 git**（`.gitignore` 和 `.dockerignore` 都已排除 `config/go2rtc.yaml`）。
    - 以后 token 失效（改密码、退出登录、风控）时，回到这一步重新登录即可覆盖旧值，其他配置不用动。
 
 ### 2. 读出设备信息（DID / model / IP）
@@ -98,14 +103,14 @@ go2rtc 的 `xiaomi://` 源要能取流，先得在 go2rtc 里**登录你的小�
    | `info` | 小米云记录的局域网地址和 MAC | `ip: 192.168.1.123, mac: AA:BB:...` |
    | `url` | **完整流地址，直接复制** | `xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03` |
 
-4. 把 `url` 整条复制到 `go2rtc.yaml` 的 `streams:` 下，起个流名（面板右上角下拉框显示的就是流名）：
+4. 把 `url` 整条复制到 `config/go2rtc.yaml` 的 `streams:` 下，起个流名（面板右上角下拉框显示的就是流名）：
 
    ```yaml
    streams:
      xiaomi_1: xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03
    ```
 
-   想降分辨率/转码，就在下面再加一条 `ffmpeg:` 源（见 `go2rtc.example.yaml` 和本目录现成的 `go2rtc.yaml`）。
+   想降分辨率/转码，就在下面再加一条 `ffmpeg:` 源（见 `config/go2rtc.example.yaml` 和现成的 `config/go2rtc.yaml`）。
 
 **表格里 IP 不对或为空怎么办**：`info` 里的 IP 是小米云记的 `localip`，可能过期。去路由器 DHCP 客户端列表找主机名形如 `chuangmi_camera_xxxx` 的那条（或米家 App → 摄像头 → 设备信息），把 `url` 里 `@` 后面的 IP 换成真实的。**强烈建议在路由器里给摄像头做 DHCP 静态绑定**（比如固定 `192.168.1.123`），否则 IP 一变，流地址和面板都得跟着改。
 
@@ -114,7 +119,7 @@ go2rtc 的 `xiaomi://` 源要能取流，先得在 go2rtc 里**登录你的小�
 ### 3. 先验证流能出画面，再开面板
 
 - 浏览器打开 `http://localhost:1984/webrtc.html?src=xiaomi_1`（或 `stream.html?src=xiaomi_1`），能出画面说明 token、DID、IP 都对了；
-- 或 VLC 打开 `rtsp://admin:密码@localhost:8553/xiaomi_1`（RTSP 账号密码在 `go2rtc.yaml` 的 `rtsp:` 段）；
+- 或 VLC 打开 `rtsp://admin:密码@localhost:8553/xiaomi_1`（RTSP 账号密码在 `config/go2rtc.yaml` 的 `rtsp:` 段）；
 - 然后打开 `http://localhost:1984/panel.html`，右上角选流即可。
 
 ### 关于「小米账号过期」的实话
@@ -123,7 +128,7 @@ go2rtc 的 xiaomi 源**不是完全脱云**的：每次连接都要用账号 tok
 
 ## 三步用起来
 
-1. **把你现有的 `go2rtc.yaml` 复制到本目录**（里面已有 `xiaomi:` 账号 token 和 `streams:`，保持原样；如果还没有这个文件，先按上一节「准备工作」生成），然后在 `api:` 段加一行：
+1. **把你现有的 `go2rtc.yaml` 复制到 `config/` 目录**（即 `config/go2rtc.yaml`，里面已有 `xiaomi:` 账号 token 和 `streams:`，保持原样；还没有这个文件就先复制 `config/go2rtc.example.yaml`，或按上一节「准备工作」生成），然后在 `api:` 段加一行：
 
    ```yaml
    api:
@@ -131,9 +136,9 @@ go2rtc 的 xiaomi 源**不是完全脱云**的：每次连接都要用账号 tok
      static_dir: "www"
    ```
 
-   如果原来没有 `api:` 段，就整段加上。`static_dir` 是相对路径，相对启动时的工作目录——用 `start.bat` 启动即本目录；手动在别处启动就写绝对路径（如 `"C:/tools/c500pro-panel/www"`）。
+   如果原来没有 `api:` 段，就整段加上。`static_dir` 是相对路径，相对启动时的工作目录——用 `start.bat` 启动时工作目录是本目录（项目根），正好指向 `www/`；手动在别处启动就写绝对路径（如 `"C:/tools/c500pro-panel/www"`）。
 
-2. **双击 `start.bat`**（或命令行运行 `go2rtc-ptz.exe`；这个 exe 不在仓库里，先按上一节「获取可执行文件」拿到并放到本目录）。
+2. **双击 `start.bat`**（它等价于 `go2rtc-ptz.exe -config config\go2rtc.yaml`；这个 exe 不在仓库里，先按上一节「获取可执行文件」拿到并放到本目录）。
 
 3. Chrome 打开 **http://localhost:1984/panel.html** 。
 
@@ -141,7 +146,7 @@ go2rtc 的 xiaomi 源**不是完全脱云**的：每次连接都要用账号 tok
 
 ## Docker 运行
 
-镜像分两阶段构建：构建阶段从固定 commit 编译带云台 API 的 go2rtc（仓库不提交二进制，镜像里也不放本地 exe）；运行阶段是 Alpine + ffmpeg（你配置里 `ffmpeg:` 转码源要用）+ `www/` 面板页面 + 编译好的静态二进制。**真实的 `go2rtc.yaml` 不打进镜像**，运行时挂载进去。
+镜像分两阶段构建：构建阶段从固定 commit 编译带云台 API 的 go2rtc（仓库不提交二进制，镜像里也不放本地 exe）；运行阶段是 Alpine + ffmpeg（你配置里 `ffmpeg:` 转码源要用）+ `www/` 面板页面 + 编译好的静态二进制。**真实的 `go2rtc.yaml` 不打进镜像**，运行时把宿主机 `./config` 挂到容器 `/app/config`，两边路径一致。
 
 ### 方式一：Docker Desktop（Windows / macOS）—— 端口映射
 
@@ -158,19 +163,22 @@ docker compose up -d --build      # 首次构建约 2~5 分钟：拉镜像 + 拉
 
 然后 Chrome 打开 **http://localhost:1984/panel.html** 。
 
-> 还没登录过小米账号的话，先在同一个地址打开 **http://localhost:1984/add.html** 按「准备工作」走一遍：容器里同样能登录，写回的 `xiaomi:` token 会落在你挂载的 `./go2rtc.yaml` 里，立即生效。
+> 还没登录过小米账号的话，先在同一个地址打开 **http://localhost:1984/add.html** 按「准备工作」走一遍：容器里同样能登录，写回的 `xiaomi:` token 会落在 `./config/go2rtc.yaml` 里（文件不存在会自动创建），立即生效。
 
 `docker-compose.yml` 里做了这些事：
 
 | 项 | 值 | 说明 |
 |---|---|---|
 | 端口 | `1984`、`8553`、`8555/tcp`、`8555/udp` | 面板/API、RTSP 输出、WebRTC |
-| 挂载 | `./ → /app/config` | 挂**整个项目目录**（不是单独挂 `go2rtc.yaml` 文件），`go2rtc.yaml` 的读写都在这里，**必须可写**（token、预置位要写回） |
+| 挂载 | `./config → /app/config` | 配置目录（`config/` 已在仓库里，挂载两边路径一致）。`config/go2rtc.yaml` 的读写都在这里，**必须可写**（token、预置位要写回） |
 | 挂载 | `./www → /app/www`（只读） | 改 `panel.html` 刷新即生效，不用重新 build |
 | 环境变量 | `WEBRTC_CANDIDATES` | 浏览器拿到的 WebRTC 候选地址，见下 |
 | 启动参数 | `-config /app/config/go2rtc.yaml -config /app/go2rtc.override.yaml` | 第二个配置只覆盖 `webrtc.candidates` |
 
-> **为什么挂目录而不是挂 `./go2rtc.yaml` 文件**：单挂文件时，如果宿主机上还没有 `go2rtc.yaml`（刚克隆仓库就是这样，它被 `.gitignore` 排除），Docker Desktop 会自动在该路径建一个**同名文件夹**，容器里读不到配置、也写不进去，日志报 `is a directory`。改成挂目录后宿主机路径永远存在；`go2rtc.yaml` 缺失时 go2rtc 以空配置启动，你在 `add.html` 登录小米账号（或保存预置位）时它会自动在项目目录里**新建这个文件**。
+> **为什么是「`./config` 目录 → `/app/config`」**
+> - 配置统一放在 `config/` 下，宿主机 `./config/go2rtc.yaml` 和容器里 `/app/config/go2rtc.yaml` 一一对应，找文件不用猜；
+> - 挂的是**目录**而不是单个文件：单挂 `./go2rtc.yaml` 时，如果宿主机上还没有这个文件（刚克隆仓库就是这样，它被 `.gitignore` 排除），Docker Desktop 会自作主张建一个**同名文件夹**，容器里读不到配置也写不进去；挂目录则宿主机路径永远存在，仓库里已跟踪的 `config/` 保证它一开始就在；
+> - `config/go2rtc.yaml` 缺失时 go2rtc 以空配置启动，在 `add.html` 登录小米账号（或保存预置位）时自动**新建** `./config/go2rtc.yaml`。
 
 **关于 `WEBRTC_CANDIDATES`（最容易踩的坑）**：容器里的 IP 是 `172.x`，浏览器连不上，go2rtc 会自动把这类 Docker 网段候选过滤掉，所以候选地址必须显式给：
 
@@ -184,9 +192,20 @@ environment:
 
 改完 `docker compose up -d` 重建容器即可。注意这是 **YAML 列表写法**，里面不要有空格以外的特殊字符；写成 `[]` 表示不写死候选，交给 go2rtc 默认逻辑（STUN 公网发现）。
 
-> 容器里的 `go2rtc.yaml` 要保留 `api.static_dir: "www"` 和 `api.listen: ":1984"`（`static_dir` 相对工作目录 `/app`，正好指向 `/app/www`）；`webrtc.candidates` 不用写进 yaml，由覆盖配置接管。
+> `config/go2rtc.yaml` 里要保留 `api.static_dir: "www"` 和 `api.listen: ":1984"`（`static_dir` 相对工作目录 `/app`，正好指向 `/app/www`）；`webrtc.candidates` 不用写进 yaml，由覆盖配置接管。
 
-> **如果你之前用过旧版 compose，项目目录里可能已经有个名为 `go2rtc.yaml` 的文件夹**（旧写法单挂文件时 Docker 自动建的）。新编排下它依然会被当成文件夹，导致读不到配置、token 写不进去。处理：先 `docker compose down`，确认该文件夹是空的（`ls -la go2rtc.yaml`，里面不该有东西）后删掉它，再 `cp go2rtc.example.yaml go2rtc.yaml`（或把你原来能用的 `go2rtc.yaml` 复制回来），最后 `docker compose up -d`。
+> **从旧版编排升级过来的清理步骤**（旧版把 `go2rtc.yaml` 放在项目根目录）：
+>
+> ```bash
+> docker compose down
+> # 情况 A：根目录的 go2rtc.yaml 是之前 Docker 误建的空文件夹 → 删掉（非空就先看里面有什么，别硬删）
+> rmdir go2rtc.yaml
+> # 情况 B：根目录有真正的 go2rtc.yaml 文件 → 挪进 config/
+> mkdir -p config && mv go2rtc.yaml config/go2rtc.yaml
+> # 情况 C：都没有 → 从示例开始
+> cp config/go2rtc.example.yaml config/go2rtc.yaml
+> docker compose up -d
+> ```
 
 ### 方式二：Linux / NAS —— host 网络（推荐）
 
@@ -209,7 +228,7 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 
 - 对讲仍然只能在本机用 `http://localhost:1984/panel.html`（浏览器麦克风权限要求安全上下文），容器方式不改变这一点；手机/别的电脑只能看画面、控云台。
 - 小米 P2P 走 UDP 出站，容器默认桥接网络可以正常工作；如果日志里一直连不上摄像头，先确认容器能到 `192.168.1.123`（`docker compose exec c500pro-panel ping -c 2 192.168.1.123`），或者直接换方式二 host 网络。
-- 镜像以 root 运行（需要往挂载进来的项目目录里写 `go2rtc.yaml`）。只在本机用可以不管；多用户宿主机可自行加 `user:` 并确保项目目录对该 UID 可写。
+- 镜像以 root 运行（需要往挂载进来的 `config/` 目录里写 `go2rtc.yaml`）。只在本机用可以不管；多用户宿主机可自行加 `user:` 并确保 `config/` 对该 UID 可写。
 - 构建阶段要联网：拉 `golang:1.27.5-alpine` / `alpine:3.20` 镜像、从 GitHub 浅拉上游固定 commit、经 `GOPROXY` 下 Go 模块；构建完成后运行时不再需要源码，只需访问小米云和局域网。国内网络可加 `--build-arg`（见上）。
 - 多架构：`docker buildx build --platform linux/arm64` 可直接出 ARM 镜像（Go 交叉编译，不依赖模拟）。
 - 验证状态：多 `-config` 合并 + `${VAR}` 环境变量展开 + 候选地址返回已用原生二进制实测通过，compose 文件通过 `docker compose config` 校验；**镜像构建本身在开发环境没跑过**（当时 Docker 守护进程不可用），由 CI 的 `docker build` job 在 GitHub 上首次验证。
@@ -261,7 +280,7 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 | 对讲对方听不到 | 先在 `webrtc-mic.html` 里验证；确认固件/机型支持反向音频（go2rtc 日志搜 `speaker`/`backchannel`） |
 | Docker：面板能开但画面一直「连接中」 | `WEBRTC_CANDIDATES` 没配对：默认只有 `127.0.0.1`，换别的 IP/手机访问时要把宿主机局域网 IP 加进去，再 `docker compose up -d` 重建 |
 | Docker：手机/别的电脑看不了，本机正常 | 同上；或者改用 `docker-compose.host.yml`（Linux） |
-| Docker：`go2rtc.yaml` 是个文件夹 / 日志报 `is a directory` | 旧编排单挂文件时 Docker 自动建的。`docker compose down` → 删掉那个空文件夹 → `cp go2rtc.example.yaml go2rtc.yaml`（或放回你原来的 yaml）→ `docker compose up -d`。新版已改为挂项目目录，不会再出现 |
+| Docker：`go2rtc.yaml` 是个文件夹 / 日志报 `is a directory` | 旧编排单挂文件时 Docker 自动建的。`docker compose down` → 删掉那个空文件夹 → `cp config/go2rtc.example.yaml config/go2rtc.yaml`（或把原来的 yaml 放进 `config/`）→ `docker compose up -d`。新版挂的是 `./config` 目录，不会再出现 |
 | Docker：启动就退出 | `docker compose logs` 看是不是 yaml 语法错（`docker compose config` 可检查编排）；用新版挂载后配置文件不存在也会正常启动（空配置） |
 | Docker：`docker compose up` 卡在构建 | 首次要拉 `golang` / `alpine` 镜像、拉上游源码、下 Go 模块；国内可配 Docker 镜像加速源，或按「Docker 运行」加 `--build-arg GOPROXY=...` / `GO2RTC_REPO=...` |
 

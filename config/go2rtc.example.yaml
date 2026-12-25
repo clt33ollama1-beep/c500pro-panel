@@ -1,0 +1,23 @@
+# go2rtc 配置示例
+#
+# 用法：复制为同目录下的 go2rtc.yaml 再改（config/go2rtc.yaml 不会提交到 git）：
+#   copy config\go2rtc.example.yaml config\go2rtc.yaml        （Windows）
+#   cp config/go2rtc.example.yaml config/go2rtc.yaml          （Linux / macOS）
+#
+# 已有能出画面的 go2rtc.yaml 的话，把它放到 config/go2rtc.yaml，并确认 api: 段有下面这行 static_dir：
+api:
+  listen: ":1984"
+  # 相对路径，相对于启动 go2rtc 时的工作目录：
+  #   原生（start.bat）工作目录是项目根目录 → 正好指向项目根下的 www/
+  #   Docker 工作目录是 /app → 指向镜像里/挂载的 /app/www
+  static_dir: "www"
+  # 可选：仅当你想从「别的端口/别的页面」调用 go2rtc API 时才需要打开
+  # origin: "*"
+
+# 下面两段填你账号的信息（也可以先启动，用 http://localhost:1984/add.html 登录后自动写入）：
+#
+# xiaomi:
+#   "1234567890": "V1:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+#
+# streams:
+#   c500pro: xiaomi://1234567890:cn@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03

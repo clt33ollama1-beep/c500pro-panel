@@ -46,6 +46,10 @@ COPY --from=build /out/go2rtc /app/go2rtc
 COPY www/ /app/www/
 COPY docker/go2rtc.override.yaml /app/go2rtc.override.yaml
 
+# 配置目录：容器里固定是 /app/config，宿主机 ./config 挂载到这里（两边路径一致）
+# 镜像里只建空目录，真实 go2rtc.yaml 不进镜像，由 compose 运行时挂载
+RUN mkdir -p /app/config
+
 ENV TZ=Asia/Shanghai
 
 # 1984 面板 / API，8553 RTSP 输出，8555 WebRTC（tcp + udp）
