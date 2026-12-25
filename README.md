@@ -4,6 +4,10 @@
 
 > 背景：go2rtc 官方版只支持小米摄像头的**取流 + 双向语音**，没有云台接口。云台命令（MISS 通道 `0x112` 电机指令）来自 go2rtc 社区两个尚未合并的 PR（[#2531](https://github.com/AlexxIT/go2rtc/pull/2531) + [#2893](https://github.com/AlexxIT/go2rtc/pull/2893)），本项目基于 `DogukanK/go2rtc@feat/xiaomi-ptz-presets`（固定 commit `1f04930`，版本号 `1.10.0+dev.1f04930`）编译带云台 API 的 go2rtc，并配一个网页控制面板。**仓库不提交编译好的二进制**，用 Release、`scripts/build.sh` 或 Docker 构建获取（见下）。
 
+- 仓库地址：<https://github.com/clt33ollama1-beep/c500pro-panel>
+- 下载可执行文件：<https://github.com/clt33ollama1-beep/c500pro-panel/releases>
+- 克隆：`git clone https://github.com/clt33ollama1-beep/c500pro-panel.git`
+
 ## 目录内容
 
 | 文件 | 作用 |
@@ -27,7 +31,8 @@
 仓库**不提交二进制**（`*.exe`、`go2rtc-ptz-linux-*`、`dist/` 都在 `.gitignore` 里），按你的用法挑一种：
 
 1. **GitHub Releases / Actions 产物（Windows 用户最省事）**
-   - 仓库打 `v*` 标签（如 `git tag v1.0.0 && git push --tags`）后，Actions 会自动把 `go2rtc-ptz.exe`、`go2rtc-ptz-linux-amd64`、`go2rtc-ptz-linux-arm64` 挂到 Release；
+   - 直接到 [Releases](https://github.com/clt33ollama1-beep/c500pro-panel/releases) 下载最新版本的 `go2rtc-ptz.exe`（以及两个 Linux 版）；
+   - 仓库打 `v*` 标签（如 `git tag v1.0.0 && git push --tags`）后，Actions 会自动把三个二进制挂到 Release；
    - 还没打标签也可以：仓库 **Actions → build → Run workflow** 手动跑一次，在 run 页面的 **Artifacts** 里下载三个包；
    - 下载 `go2rtc-ptz.exe` 放到本目录，双击 `start.bat` 即可。
 
