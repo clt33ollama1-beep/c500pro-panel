@@ -180,17 +180,18 @@ docker compose up -d --build      # 首次构建约 2~5 分钟：拉镜像 + 拉
 > - 挂的是**目录**而不是单个文件：单挂 `./go2rtc.yaml` 时，如果宿主机上还没有这个文件（刚克隆仓库就是这样，它被 `.gitignore` 排除），Docker Desktop 会自作主张建一个**同名文件夹**，容器里读不到配置也写不进去；挂目录则宿主机路径永远存在，仓库里已跟踪的 `config/` 保证它一开始就在；
 > - `config/go2rtc.yaml` 缺失时 go2rtc 以空配置启动，在 `add.html` 登录小米账号（或保存预置位）时自动**新建** `./config/go2rtc.yaml`。
 
-**关于 `WEBRTC_CANDIDATES`（最容易踩的坑）**：容器里的 IP 是 `172.x`，浏览器连不上，go2rtc 会自动把这类 Docker 网段候选过滤掉，所以候选地址必须显式给：
+**关于 `WEBRTC_CANDIDATES`（最容易踩的坑）**：容器里的 IP 是 `172.x`，浏览器连不上，go2rtc 会自动把这类 Docker 网段候选过滤掉，所以候选地址必须显式给。默认**不设**这个环境变量，使用覆盖配置里的默认值 `["127.0.0.1:8555","stun:8555"]`（本机用 `http://localhost:1984/panel.html` 能看；对讲也要求 localhost）。
+
+要让局域网里的手机 / 别的电脑也能看画面，在 `docker-compose.yml` 的 `environment:` 里加一行（IP 用 `ipconfig` 看宿主机 IPv4）：
 
 ```yaml
 environment:
-  # 默认：本机 localhost 能看（对讲也要求 localhost）
-  WEBRTC_CANDIDATES: '["127.0.0.1:8555","stun:8555"]'
-  # 想让局域网里的手机 / 别的电脑也能看画面，把宿主机局域网 IP 加进去（ipconfig 看 IPv4）：
-  # WEBRTC_CANDIDATES: '["192.168.1.100:8555","stun:8555"]'
+  WEBRTC_CANDIDATES: '["192.168.1.100:8555","stun:8555"]'
 ```
 
-改完 `docker compose up -d` 重建容器即可。注意这是 **YAML 列表写法**，里面不要有空格以外的特殊字符；写成 `[]` 表示不写死候选，交给 go2rtc 默认逻辑（STUN 公网发现）。
+改完 `docker compose up -d` 重建容器即可。注意这是 **YAML 列表写法**。
+
+> ⚠ **不要写成 `[]`**：go2rtc 会把配置里用到的环境变量值登记成「敏感值」，在日志和 `/api/streams` 响应里替换成 `***`。`[]` 太短，会把响应里所有 `[]` 都替换掉（例如 `"consumers":[]` → `"consumers":***`），JSON 直接损坏，面板报 `读取流列表失败：Unexpected token '*' ... is not valid JSON`。想要「不写死候选、自动探测网卡」（host 模式）请用空字符串 `""`，或者干脆不设这个变量。
 
 > `config/go2rtc.yaml` 里要保留 `api.static_dir: "www"` 和 `api.listen: ":1984"`（`static_dir` 相对工作目录 `/app`，正好指向 `/app/www`）；`webrtc.candidates` 不用写进 yaml，由覆盖配置接管。
 
@@ -280,6 +281,7 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 | 对讲对方听不到 | 先在 `webrtc-mic.html` 里验证；确认固件/机型支持反向音频（go2rtc 日志搜 `speaker`/`backchannel`） |
 | Docker：面板能开但画面一直「连接中」 | `WEBRTC_CANDIDATES` 没配对：默认只有 `127.0.0.1`，换别的 IP/手机访问时要把宿主机局域网 IP 加进去，再 `docker compose up -d` 重建 |
 | Docker：手机/别的电脑看不了，本机正常 | 同上；或者改用 `docker-compose.host.yml`（Linux） |
+| 面板报 `读取流列表失败：Unexpected token '*' ... is not valid JSON` | `WEBRTC_CANDIDATES` 设成了 `"[]"`：go2rtc 脱敏时把 `/api/streams` 里的 `[]` 换成了 `***`。把它改成 `""`（自动探测）或局域网 IP 列表，或者删掉这个变量，再 `docker compose up -d` 重建。新版面板已能按流名兜底解析，但仍建议改掉 |
 | Docker：`go2rtc.yaml` 是个文件夹 / 日志报 `is a directory` | 旧编排单挂文件时 Docker 自动建的。`docker compose down` → 删掉那个空文件夹 → `cp config/go2rtc.example.yaml config/go2rtc.yaml`（或把原来的 yaml 放进 `config/`）→ `docker compose up -d`。新版挂的是 `./config` 目录，不会再出现 |
 | Docker：启动就退出 | `docker compose logs` 看是不是 yaml 语法错（`docker compose config` 可检查编排）；用新版挂载后配置文件不存在也会正常启动（空配置） |
 | Docker：`docker compose up` 卡在构建 | 首次要拉 `golang` / `alpine` 镜像、拉上游源码、下 Go 模块；国内可配 Docker 镜像加速源，或按「Docker 运行」加 `--build-arg GOPROXY=...` / `GO2RTC_REPO=...` |

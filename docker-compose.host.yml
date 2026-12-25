@@ -20,9 +20,11 @@ services:
     network_mode: host
     environment:
       TZ: Asia/Shanghai
-      # 空列表 = 不写死候选地址，让 go2rtc 自动拿宿主机各网卡的 IP（host 模式下最稳，
-      # 本机和局域网设备都能连上）
-      WEBRTC_CANDIDATES: "[]"
+      # 空字符串 = 不写死候选地址（YAML 里 candidates 变成空/null），让 go2rtc 自动拿宿主机各网卡 IP
+      # （host 模式下最稳，本机和局域网设备都能连上）。
+      # 注意不能写成 "[]"：go2rtc 会把用到的环境变量值当敏感值脱敏，短值 "[]" 会把 /api/streams
+      # 响应里所有的 [] 替换成 ***，导致面板解析 JSON 失败（Unexpected token '*'）。
+      WEBRTC_CANDIDATES: ""
     volumes:
       # 配置目录：宿主机 ./config → 容器 /app/config（go2rtc.yaml 放这里，原因见 docker-compose.yml）
       - ./config:/app/config

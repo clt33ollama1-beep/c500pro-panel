@@ -25,11 +25,13 @@ services:
     environment:
       TZ: Asia/Shanghai
       # 浏览器会拿到的 WebRTC 候选地址（YAML 列表写法）。
-      # 默认值适合「就在跑 Docker 的这台电脑上用 localhost 打开面板」。
-      # 要让局域网里的手机 / 别的电脑也能看画面，把宿主机局域网 IP 加进去，例如：
+      # 不设这个变量时，用覆盖配置里的默认值 ["127.0.0.1:8555","stun:8555"]，
+      # 适合「就在跑 Docker 的这台电脑上用 localhost 打开面板」。
+      # 要让局域网里的手机 / 别的电脑也能看画面，取消下面这行的注释并填宿主机局域网 IP（ipconfig 看 IPv4）：
       #   WEBRTC_CANDIDATES: '["192.168.1.110:8555","stun:8555"]'
-      # （IP 用 ipconfig 看，就是这台电脑的 IPv4；改完 docker compose up -d 重建容器）
-      WEBRTC_CANDIDATES: '["127.0.0.1:8555","stun:8555"]'
+      # 注意：不要设成 "[]" —— go2rtc 会把配置里用到的环境变量值当敏感值脱敏，
+      #       "[]" 会把 /api/streams 响应里所有的 [] 替换成 ***，JSON 就坏了（面板报 Unexpected token '*'）。
+      #       想要「不写死候选、自动探测网卡」请用空字符串 ""（见 docker-compose.host.yml）。
     volumes:
       # 配置目录：宿主机 ./config 挂到容器 /app/config（两边路径一致；目录已在仓库里，Docker 不会误建文件夹）
       # go2rtc.yaml 放在 ./config/ 下；没有这个文件时 go2rtc 以空配置启动，
