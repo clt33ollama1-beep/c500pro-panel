@@ -20,4 +20,13 @@ api:
 #   "1234567890": "V1:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 #
 # streams:
-#   c500pro: xiaomi://1234567890:cn@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03
+#   # 原始流：H.265 视频 + 音频 + 对讲反向音频
+#   c500pro_raw: xiaomi://1234567890:cn@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03
+#
+#   # 面板用流：Chrome 的 WebRTC 解不了 H.265，直接播原始流会「已连接但黑屏」。
+#   # 用 ffmpeg 把视频转成 H.264，再叠一条原始源提供音频/对讲（ffmpeg 源没有反向音频）：
+#   c500pro:
+#     - "ffmpeg:c500pro_raw#video=h264#width=1280#height=720"
+#     - "xiaomi://1234567890:cn@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03"
+#
+# 也可以只留一条原始流（纯音频/对讲或浏览器本身支持 HEVC 时用），但默认推荐上面的转码写法。
