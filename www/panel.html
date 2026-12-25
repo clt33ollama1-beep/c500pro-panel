@@ -37,6 +37,12 @@
   .stage .overlay .grow{flex:1}
   .hint{font-size:12px; color:#cbd5e1}
 
+  /* 全屏：把整个画面区域铺满屏幕，保留底部控制条 */
+  .stage:fullscreen, .stage:-webkit-full-screen{width:100vw; height:100vh; aspect-ratio:auto; border:0; border-radius:0}
+  .stage:fullscreen video, .stage:-webkit-full-screen video{width:100%; height:100%; object-fit:contain}
+  .stage:fullscreen .overlay, .stage:-webkit-full-screen .overlay{padding:14px 18px; background:linear-gradient(transparent, rgba(0,0,0,.78))}
+  .stage .overlay button.iconBtn{padding:6px 10px}
+
   .card{background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:12px}
   .card h2{font-size:13px; margin:0 0 10px; color:var(--muted); font-weight:600; letter-spacing:.5px; text-transform:uppercase}
   .row{display:flex; align-items:center; gap:8px}
@@ -97,12 +103,13 @@
       </label>
     </header>
 
-    <div class="stage">
+    <div class="stage" id="stage">
       <video id="video" autoplay playsinline muted></video>
       <div class="overlay">
-        <button id="soundBtn" class="ghost" title="开启/关闭监听声音">🔇 声音</button>
+        <button id="soundBtn" class="ghost iconBtn" title="开启/关闭监听声音">🔇 声音</button>
         <span class="hint grow" id="stageHint">视频走 WebRTC；点「声音」开启监听</span>
-        <button id="reloadBtn" class="ghost" title="重新连接视频流">↻ 重连</button>
+        <button id="fullBtn" class="ghost iconBtn" title="全屏播放（也可双击画面）">⛶ 全屏</button>
+        <button id="reloadBtn" class="ghost iconBtn" title="重新连接视频流">↻ 重连</button>
       </div>
     </div>
   </div>
@@ -607,6 +614,40 @@
       loadPresets();
     } catch (e) { toast('保存失败：' + e.message); }
   });
+
+  /* ---------------- 全屏 ---------------- */
+  const stageEl = $('stage'), fullBtn = $('fullBtn');
+  function isFullscreen() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+  function syncFullBtn() {
+    const on = isFullscreen();
+    fullBtn.textContent = on ? '✕ 退出全屏' : '⛶ 全屏';
+    fullBtn.title = on ? '退出全屏（也可按 Esc）' : '全屏播放（也可双击画面）';
+  }
+  async function toggleFullscreen() {
+    try {
+      if (isFullscreen()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) await Promise.resolve(exit.call(document));
+      } else if (stageEl.requestFullscreen || stageEl.webkitRequestFullscreen) {
+        const req = stageEl.requestFullscreen || stageEl.webkitRequestFullscreen;
+        await Promise.resolve(req.call(stageEl));
+      } else if (video.webkitEnterFullscreen) {
+        // iPhone Safari / Chrome iOS：元素全屏不可用，退回视频原生全屏
+        video.webkitEnterFullscreen();
+      } else {
+        toast('当前浏览器不支持全屏');
+      }
+    } catch (e) { toast('全屏失败：' + e.message); }
+    syncFullBtn();
+  }
+  fullBtn.addEventListener('click', toggleFullscreen);
+  stageEl.addEventListener('dblclick', e => {
+    if (!e.target.closest('button')) toggleFullscreen();
+  });
+  document.addEventListener('fullscreenchange', syncFullBtn);
+  document.addEventListener('webkitfullscreenchange', syncFullBtn);
 
   /* ---------------- 切换流 / 重连 ---------------- */
   streamSel.addEventListener('change', () => {
