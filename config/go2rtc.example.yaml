@@ -25,9 +25,17 @@ api:
 #   #   1) ffmpeg 源引用本流自己的名字，把原始源的 H.265 转成 H.264
 #   #   2) 原始 xiaomi 源，提供音频监听和「按住说话」的反向音频（ffmpeg 源没有反向音频）
 #   # 注意：ffmpeg 源里必须写本流自己的名字；不要另建 xiaomi_1g 之类的辅助流，否则会多连一次摄像头。
+#   #
+#   # 分辨率：URL 末尾的 &subtype=N 选画质。C500 Pro（chuangmi.camera.061a03）实测：
+#   #   subtype=1 → 848×480，subtype=2 → 1920×1080（不写 subtype 时的默认），subtype=3/4/5 → 2960×1666（3K）
+#   # 3K 超过 H.264 level 4.1 的上限（go2rtc 内置 h264 参数写死 4.1），所以 3K 时用自定义 #video= 把 level 提到 5.1：
 #   c500pro:
-#     - "ffmpeg:c500pro#video=h264#width=1280#height=720"
-#     - "xiaomi://1234567890:cn@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03"
+#     - "ffmpeg:c500pro#video=-c:v libx264 -g 50 -profile:v high -level:v 5.1 -preset:v superfast -tune:v zerolatency -pix_fmt:v yuv420p"
+#     - "xiaomi://1234567890:cn@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03&subtype=3"
 #
-# 如果只是想让流列表里不显示转码流，可以另外建一个只放原始流的条目，但面板用的流按上面写法即可。
-# 转码很吃 CPU：机器吃力时把 width/height 调小（如 960x540），或只在需要时把 ffmpeg 源那条临时删掉。
+#   # 想要 1080p 省 CPU / 带宽时用内置 h264 参数即可（不写 subtype 默认就是 1080p）：
+#   # c500pro:
+#   #   - "ffmpeg:c500pro#video=h264#width=1920#height=1080"
+#   #   - "xiaomi://1234567890:cn@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03"
+#
+# 3K 转码大约占半个到一个 CPU 核、WebRTC 带宽约 4~6 Mbps；主机吃力时在 ffmpeg 行末尾加 #width=1920#height=1080 降一档。

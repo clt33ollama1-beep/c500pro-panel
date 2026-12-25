@@ -298,24 +298,27 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 
 也可以在流运行时看 go2rtc 的 `/api/streams?src=<流>`：原始源 `receivers` 里 `codec_name` 是 `hevc` 就说明摄像头是 H.265；如果 `ffmpeg:` 源那一条没有 `receivers` / 没有 `bytes`，说明转码源没起来。
 
-解决办法：一条流里放两个源，让 ffmpeg 把**本流**的原始 H.265 转成 H.264（只连摄像头一次）：
+解决办法：一条流里放两个源，让 ffmpeg 把**本流**的原始 H.265 转成 H.264（只连摄像头一次），默认取 3K：
 
 ```yaml
 streams:
   xiaomi_1:
     # 1) ffmpeg 源：引用本流自己的名字 xiaomi_1，把原始源的 H.265 转成 H.264
     #    （go2rtc 会自动跳过"自己引用自己"的递归，只把原始 xiaomi 源喂给 ffmpeg）
-    # 2) 原始 xiaomi 源：提供音频监听 + 「按住说话」的反向音频（ffmpeg 源不带反向音频）
-    - "ffmpeg:xiaomi_1#video=h264#width=1280#height=720"
-    - "xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03"
+    # 2) 原始 xiaomi 源：subtype=3 取 3K，同时提供音频监听 + 「按住说话」的反向音频（ffmpeg 源不带反向音频）
+    - "ffmpeg:xiaomi_1#video=-c:v libx264 -g 50 -profile:v high -level:v 5.1 -preset:v superfast -tune:v zerolatency -pix_fmt:v yuv420p"
+    - "xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03&subtype=3"
 ```
 
 几点说明：
 
+- **分辨率（subtype）**：URL 末尾的 `&subtype=N` 选画质。C500 Pro（`chuangmi.camera.061a03`）实测：`subtype=1` → 848×480，`subtype=2` → 1920×1080（不写 subtype 时 go2rtc 的默认），`subtype=3`（4/5 同）→ **2960×1666（3K）**。其他型号的取值见 go2rtc 的 `internal/xiaomi/DEVICES.md`。
+- **3K 要改 H.264 level**：go2rtc 内置的 `#video=h264` 参数写死了 `-level:v 4.1`，2960×1666 超出 level 4.1 的分辨率上限（x264 会警告 `frame MB size > level limit`）。所以 3K 时用自定义的 `#video=-c:v libx264 ... -level:v 5.1 ...`（`#video=` 后面不是内置名字时，整串会原样作为 ffmpeg 参数）；如果只需 1080p，直接用 `#video=h264#width=1920#height=1080` 即可。
+- **性能**：3K `superfast` 转码约 0.5～1 个 CPU 核，WebRTC 局域网带宽约 4～6 Mbps。主机吃力时在 ffmpeg 行末尾加 `#width=1920#height=1080`（或 `#width=2304#height=1296`）降一档，或在 `#video=` 参数里换成硬件编码（如 `-c:v h264_vaapi`/`h264_nvenc`/`h264_qsv`）。
 - `ffmpeg:` 后面写的必须是**本流自己的流名**（上面两处都是 `xiaomi_1`）。**不要**另建 `xiaomi_1g` 之类的辅助流再让 ffmpeg 去引用它——那样会再连一次摄像头（两条 P2P 连接），而且辅助流名漏定义时就会复现「已连接但没视频」：`/api/streams` 里 ffmpeg 源没有 `receivers`，面板只收到音频。
+- 同一台摄像头**只保留一条流**：摄像头同一时间只允许一个会话，别把同一台摄像头写成 `xiaomi_1`、`xiaomi_2` 两条（会互相抢会话/多开连接）。
 - 如果日志/`/api/streams` 显示 ffmpeg 源一直起不来，先确认运行机器上 `ffmpeg` 可用：Docker 镜像里已自带；Windows 原生运行需要 `ffmpeg` 在 PATH 里（`ffmpeg -version` 能跑）。
-- 转码会吃 CPU：1920×1080 的 H.265 转 1280×720 `superfast` 大概占 1～2 个核；想更省可以把 `width`/`height` 改小（如 `960#height=540`），或加 `#hardware` 用硬件编码（需 ffmpeg 支持对应编码器，如 `h264_nvenc`/`h264_qsv`）。
-- 转码跑通后，面板左下角会显示分辨率与编码（如 `1280×720 · H.264`）。少数新版 Chrome 在 Windows 上支持 HEVC 硬解，可能直接走原始 H.265 也能出画面，但换浏览器（Edge 等）就黑屏，所以统一用转码流最稳。
+- 转码跑通后，面板左下角会显示分辨率与编码（3K 时应为 `2960×1666 · H.264`）。少数新版 Chrome 在 Windows 上支持 HEVC 硬解，可能直接走原始 H.265 也能出画面，但换浏览器（Edge 等）就黑屏，所以统一用转码流最稳。
 
 ## 许可与致谢
 
