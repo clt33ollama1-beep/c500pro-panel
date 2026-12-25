@@ -54,7 +54,9 @@ EXPOSE 1984 8553 8555/tcp 8555/udp
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:1984/api/streams || exit 1
 
-# 第一个 -config：挂载进来的 go2rtc.yaml（预置位等写回这个文件，所以必须可写）
+# 第一个 -config：宿主机项目目录挂载到 /app/config 后的 go2rtc.yaml
+#                （预置位、xiaomi token 都写回这个文件，所以必须可写；
+#                 文件不存在时 go2rtc 以空配置启动，add.html 登录后会自动创建它）
 # 第二个 -config：容器专用覆盖，只负责 WebRTC candidates，
 #                 可用 WEBRTC_CANDIDATES 环境变量改（见 docker-compose.yml）
-ENTRYPOINT ["/app/go2rtc", "-config", "/app/go2rtc.yaml", "-config", "/app/go2rtc.override.yaml"]
+ENTRYPOINT ["/app/go2rtc", "-config", "/app/config/go2rtc.yaml", "-config", "/app/go2rtc.override.yaml"]

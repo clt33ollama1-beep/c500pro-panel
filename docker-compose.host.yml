@@ -24,5 +24,6 @@ services:
       # 本机和局域网设备都能连上）
       WEBRTC_CANDIDATES: "[]"
     volumes:
-      - ./go2rtc.yaml:/app/go2rtc.yaml
+      # 挂整个项目目录（原因见 docker-compose.yml 注释）：go2rtc.yaml 缺失时会自动创建，不会变成文件夹
+      - ./:/app/config
       - ./www:/app/www:ro

@@ -165,10 +165,12 @@ docker compose up -d --build      # 首次构建约 2~5 分钟：拉镜像 + 拉
 | 项 | 值 | 说明 |
 |---|---|---|
 | 端口 | `1984`、`8553`、`8555/tcp`、`8555/udp` | 面板/API、RTSP 输出、WebRTC |
-| 挂载 | `./go2rtc.yaml → /app/go2rtc.yaml` | 你的配置，**必须可写**（预置位要写回） |
+| 挂载 | `./ → /app/config` | 挂**整个项目目录**（不是单独挂 `go2rtc.yaml` 文件），`go2rtc.yaml` 的读写都在这里，**必须可写**（token、预置位要写回） |
 | 挂载 | `./www → /app/www`（只读） | 改 `panel.html` 刷新即生效，不用重新 build |
 | 环境变量 | `WEBRTC_CANDIDATES` | 浏览器拿到的 WebRTC 候选地址，见下 |
-| 启动参数 | `-config /app/go2rtc.yaml -config /app/go2rtc.override.yaml` | 第二个配置只覆盖 `webrtc.candidates` |
+| 启动参数 | `-config /app/config/go2rtc.yaml -config /app/go2rtc.override.yaml` | 第二个配置只覆盖 `webrtc.candidates` |
+
+> **为什么挂目录而不是挂 `./go2rtc.yaml` 文件**：单挂文件时，如果宿主机上还没有 `go2rtc.yaml`（刚克隆仓库就是这样，它被 `.gitignore` 排除），Docker Desktop 会自动在该路径建一个**同名文件夹**，容器里读不到配置、也写不进去，日志报 `is a directory`。改成挂目录后宿主机路径永远存在；`go2rtc.yaml` 缺失时 go2rtc 以空配置启动，你在 `add.html` 登录小米账号（或保存预置位）时它会自动在项目目录里**新建这个文件**。
 
 **关于 `WEBRTC_CANDIDATES`（最容易踩的坑）**：容器里的 IP 是 `172.x`，浏览器连不上，go2rtc 会自动把这类 Docker 网段候选过滤掉，所以候选地址必须显式给：
 
@@ -183,6 +185,8 @@ environment:
 改完 `docker compose up -d` 重建容器即可。注意这是 **YAML 列表写法**，里面不要有空格以外的特殊字符；写成 `[]` 表示不写死候选，交给 go2rtc 默认逻辑（STUN 公网发现）。
 
 > 容器里的 `go2rtc.yaml` 要保留 `api.static_dir: "www"` 和 `api.listen: ":1984"`（`static_dir` 相对工作目录 `/app`，正好指向 `/app/www`）；`webrtc.candidates` 不用写进 yaml，由覆盖配置接管。
+
+> **如果你之前用过旧版 compose，项目目录里可能已经有个名为 `go2rtc.yaml` 的文件夹**（旧写法单挂文件时 Docker 自动建的）。新编排下它依然会被当成文件夹，导致读不到配置、token 写不进去。处理：先 `docker compose down`，确认该文件夹是空的（`ls -la go2rtc.yaml`，里面不该有东西）后删掉它，再 `cp go2rtc.example.yaml go2rtc.yaml`（或把你原来能用的 `go2rtc.yaml` 复制回来），最后 `docker compose up -d`。
 
 ### 方式二：Linux / NAS —— host 网络（推荐）
 
@@ -205,7 +209,7 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 
 - 对讲仍然只能在本机用 `http://localhost:1984/panel.html`（浏览器麦克风权限要求安全上下文），容器方式不改变这一点；手机/别的电脑只能看画面、控云台。
 - 小米 P2P 走 UDP 出站，容器默认桥接网络可以正常工作；如果日志里一直连不上摄像头，先确认容器能到 `192.168.1.123`（`docker compose exec c500pro-panel ping -c 2 192.168.1.123`），或者直接换方式二 host 网络。
-- 镜像以 root 运行（需要写挂载进来的 `go2rtc.yaml`）。只在本机用可以不管；多用户宿主机可自行加 `user:` 并确保 `go2rtc.yaml` 对该 UID 可写。
+- 镜像以 root 运行（需要往挂载进来的项目目录里写 `go2rtc.yaml`）。只在本机用可以不管；多用户宿主机可自行加 `user:` 并确保项目目录对该 UID 可写。
 - 构建阶段要联网：拉 `golang:1.27.5-alpine` / `alpine:3.20` 镜像、从 GitHub 浅拉上游固定 commit、经 `GOPROXY` 下 Go 模块；构建完成后运行时不再需要源码，只需访问小米云和局域网。国内网络可加 `--build-arg`（见上）。
 - 多架构：`docker buildx build --platform linux/arm64` 可直接出 ARM 镜像（Go 交叉编译，不依赖模拟）。
 - 验证状态：多 `-config` 合并 + `${VAR}` 环境变量展开 + 候选地址返回已用原生二进制实测通过，compose 文件通过 `docker compose config` 校验；**镜像构建本身在开发环境没跑过**（当时 Docker 守护进程不可用），由 CI 的 `docker build` job 在 GitHub 上首次验证。
@@ -257,7 +261,8 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 | 对讲对方听不到 | 先在 `webrtc-mic.html` 里验证；确认固件/机型支持反向音频（go2rtc 日志搜 `speaker`/`backchannel`） |
 | Docker：面板能开但画面一直「连接中」 | `WEBRTC_CANDIDATES` 没配对：默认只有 `127.0.0.1`，换别的 IP/手机访问时要把宿主机局域网 IP 加进去，再 `docker compose up -d` 重建 |
 | Docker：手机/别的电脑看不了，本机正常 | 同上；或者改用 `docker-compose.host.yml`（Linux） |
-| Docker：启动就退出 | `docker compose logs` 看是不是 `go2rtc.yaml` 挂载路径不对或 yaml 语法错；`docker compose config` 检查编排 |
+| Docker：`go2rtc.yaml` 是个文件夹 / 日志报 `is a directory` | 旧编排单挂文件时 Docker 自动建的。`docker compose down` → 删掉那个空文件夹 → `cp go2rtc.example.yaml go2rtc.yaml`（或放回你原来的 yaml）→ `docker compose up -d`。新版已改为挂项目目录，不会再出现 |
+| Docker：启动就退出 | `docker compose logs` 看是不是 yaml 语法错（`docker compose config` 可检查编排）；用新版挂载后配置文件不存在也会正常启动（空配置） |
 | Docker：`docker compose up` 卡在构建 | 首次要拉 `golang` / `alpine` 镜像、拉上游源码、下 Go 模块；国内可配 Docker 镜像加速源，或按「Docker 运行」加 `--build-arg GOPROXY=...` / `GO2RTC_REPO=...` |
 
 ## 许可与致谢

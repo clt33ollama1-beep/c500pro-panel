@@ -31,7 +31,10 @@ services:
       # （IP 用 ipconfig 看，就是这台电脑的 IPv4；改完 docker compose up -d 重建容器）
       WEBRTC_CANDIDATES: '["127.0.0.1:8555","stun:8555"]'
     volumes:
-      # 你的 go2rtc.yaml（xiaomi token、streams、预置位都在里面，需要可写）
-      - ./go2rtc.yaml:/app/go2rtc.yaml
-      # 面板页面直接挂进去：改 panel.html 刷新即可生效，不用重新 build（不需要可删掉这行）
+      # 挂载「整个项目目录」而不是单独挂 go2rtc.yaml 文件：
+      # 单挂文件时，若宿主机上还没有 go2rtc.yaml，Docker 会自动建一个同名「文件夹」，导致配置读不到。
+      # 挂目录则永远存在；go2rtc.yaml 缺失时 go2rtc 以空配置启动，在 add.html 登录小米账号后会自动在
+      # 宿主机项目目录里创建它（预置位、token 也写回这里，所以目录需可写）。
+      - ./:/app/config
+      # 面板页面单独只读挂载：改 panel.html 刷新即可生效，不用重新 build（不需要可删掉这行）
       - ./www:/app/www:ro
