@@ -278,11 +278,19 @@
     } catch (e) { return []; }
   }
 
+  const VIDEO_CODECS = ['H264', 'AVC1', 'H265', 'HEVC', 'VP8', 'VP9', 'AV1'];
+  const CODEC_LABEL = { H264: 'H.264', AVC1: 'H.264', H265: 'H.265', HEVC: 'H.265', VP8: 'VP8', VP9: 'VP9', AV1: 'AV1' };
+
+  /* 远端 SDP 视频 m-line 里列出的编码（去重，如 ['H.265','H.264']） */
+  function videoCodecs() {
+    const cs = remoteCodecs().filter(n => VIDEO_CODECS.includes(n));
+    return [...new Set(cs.map(n => CODEC_LABEL[n]))];
+  }
+
   function videoCodecLabel() {
     const cs = remoteCodecs();
-    const map = { H264: 'H.264', AVC1: 'H.264', H265: 'H.265', HEVC: 'H.265', VP8: 'VP8', VP9: 'VP9', AV1: 'AV1' };
     for (const name of ['H264', 'AVC1', 'VP8', 'VP9', 'AV1', 'H265', 'HEVC']) {
-      if (cs.includes(name)) return map[name];
+      if (cs.includes(name)) return CODEC_LABEL[name];
     }
     return '';
   }
@@ -299,29 +307,43 @@
 
   function onVideoPlaying() {
     if (!pc || pc.connectionState !== 'connected') return;
-    setStatus('已连接', 'ok');
     if (video.videoWidth > 0) {
+      clearTimeout(videoCheckTimer);
+      toastEl.classList.remove('show');
+      setStatus('已连接', 'ok');
       const codec = videoCodecLabel();
       stageHint.textContent = `${video.videoWidth}×${video.videoHeight}${codec ? ' · ' + codec : ''} · 点「声音」开启监听`;
     }
   }
 
-  /* 已连接但迟迟没有视频帧：多半是编码不匹配（H.265）或 go2rtc 没产出视频轨 */
-  function checkVideoFrame() {
+  /* 已连接但迟迟没有视频帧：用 WebRTC 统计区分「go2rtc 没发视频」和「发了但解不出」 */
+  async function checkVideoFrame() {
     if (!pc || pc.connectionState !== 'connected' || video.videoWidth > 0) return;
-    const cs = remoteCodecs();
-    const vcs = cs.filter(n => ['H264', 'AVC1', 'H265', 'HEVC', 'VP8', 'VP9', 'AV1'].includes(n));
+    let inbound = null;
+    try {
+      const stats = await pc.getStats();
+      stats.forEach(r => {
+        if (r.type === 'inbound-rtp' && (r.kind === 'video' || r.mediaType === 'video')) inbound = r;
+      });
+    } catch (e) {}
+    if (!pc || pc.connectionState !== 'connected' || video.videoWidth > 0) return;
+
+    const vcs = videoCodecs();
+    const label = vcs.length ? vcs.join('/') : '无';
+    const bytes = inbound ? (inbound.bytesReceived || 0) : 0;
+    const frames = inbound ? (inbound.framesDecoded || 0) : 0;
     let msg;
-    if (!vcs.length) {
-      msg = '已连接但远端没有视频轨：检查 go2rtc 的流配置和日志';
-    } else if ((vcs.includes('H265') || vcs.includes('HEVC')) && !vcs.includes('H264') && !vcs.includes('AVC1')) {
-      msg = '已连接但无画面：摄像头输出 H.265，Chrome 的 WebRTC 解不了。请在 go2rtc 里用 ffmpeg 把视频转成 H.264（见 README「已连接但画面黑屏」）';
+    if (bytes === 0) {
+      // 远端 SDP 列了编码，但一个视频包都没收到 —— 通常是 go2rtc 里没有可用的视频源在出帧
+      msg = `已连接但 go2rtc 没发来任何视频数据（远端编码 ${label}）：检查流里的视频源 / ffmpeg 转码源是否已启动（看 go2rtc 日志或 /api/streams 里 ffmpeg 源有没有 receivers）`;
+    } else if (frames === 0) {
+      msg = `收到 ${Math.max(1, Math.round(bytes / 1024))} KB 视频数据但解不出画面（远端编码 ${label}）：点「重连」重试；仍不行说明编码档次不被支持或缺关键帧`;
     } else {
-      msg = '已连接但没收到视频帧（远端编码 ' + vcs.join('/') + '）：点「重连」重试，仍不行看 go2rtc 日志';
+      msg = `已收到 ${frames} 帧但画面没显示：点「重连」重试`;
     }
     setStatus('无画面', 'err');
     stageHint.textContent = msg;
-    toast(msg, 7000);
+    toast(msg, 8000);
   }
 
   video.addEventListener('playing', onVideoPlaying);
@@ -346,7 +368,7 @@
         setStatus('已连接', 'ok');
         attachVideo();
         clearTimeout(videoCheckTimer);
-        videoCheckTimer = setTimeout(checkVideoFrame, 5000);
+        videoCheckTimer = setTimeout(checkVideoFrame, 8000);
       } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
         clearTimeout(videoCheckTimer);
         setStatus('已断开', 'err');

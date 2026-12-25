@@ -110,7 +110,7 @@ go2rtc 的 `xiaomi://` 源要能取流，先得在 go2rtc 里**登录你的小�
      xiaomi_1: xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03
    ```
 
-   想降分辨率/转码，就在下面再加一条 `ffmpeg:` 源（见 `config/go2rtc.example.yaml` 和现成的 `config/go2rtc.yaml`）。
+   如果浏览器画面黑屏（摄像头是 H.265），把这条流改成双源写法、用 ffmpeg 转 H.264（`ffmpeg:` 后面写本流自己的名字 `xiaomi_1`，不要另建辅助流），完整写法见下面「已连接但画面黑屏（H.265 → H.264 转码）」和 `config/go2rtc.example.yaml`。
 
 **表格里 IP 不对或为空怎么办**：`info` 里的 IP 是小米云记的 `localip`，可能过期。去路由器 DHCP 客户端列表找主机名形如 `chuangmi_camera_xxxx` 的那条（或米家 App → 摄像头 → 设备信息），把 `url` 里 `@` 后面的 IP 换成真实的。**强烈建议在路由器里给摄像头做 DHCP 静态绑定**（比如固定 `192.168.1.123`），否则 IP 一变，流地址和面板都得跟着改。
 
@@ -273,7 +273,8 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 | `load devices` 表格为空 | 地区选错（要和米家 App 账号地区一致）；摄像头离线或已从米家删除；账号不是绑定设备那个 |
 | 有设备但 IP 是 `0.0.0.0`/连不上 | 云端 `localip` 过期，换路由器 DHCP 列表里的真实 IP；并做 DHCP 静态绑定 |
 | 画面黑屏/一直「连接中」 | 先用 `http://localhost:1984/` 自带页面或 `webrtc.html?src=<流>` 验证流本身正常；确认流名选对 |
-| 状态显示「已连接」但画面全黑 | 最常见：摄像头输出 **H.265**，Chrome 的 WebRTC 解不了 H.265（go2rtc 自带页面能看是因为它回退到 MSE）。面板 5 秒后会在画面底部提示并显示远端编码；按下面「已连接但画面黑屏」把视频用 ffmpeg 转成 H.264 |
+| 状态显示「已连接」但画面全黑 | 最常见：摄像头输出 **H.265**，Chrome/Edge 的 WebRTC 解不了 H.265（go2rtc 自带页面能看是因为它回退到 MSE）。面板 8 秒后会在底部按 WebRTC 统计提示原因；按下面「已连接但画面黑屏」用 ffmpeg 把视频转成 H.264（`ffmpeg:` 源要写本流自己的名字） |
+| 提示「已连接但 go2rtc 没发来任何视频数据」 | 远端 SDP 列了编码但一个视频包都没收到：go2rtc 里没有视频源在出帧。看 `/api/streams?src=<流>`：`ffmpeg:` 源那条如果没有 `receivers`/`bytes`，就是转码源没启动——常见是 `ffmpeg:` 指向了不存在的流名（应写本流自己的名字），或运行机器上 `ffmpeg` 不在 PATH |
 | 日志里小米鉴权失败/`invalid token` | token 过期或被风控：打开 `add.html` 重新登录小米账号（覆盖 `xiaomi:` 段），再重启 go2rtc |
 | 小米流偶发连不上 | 确认运行机器能上外网（换密钥要联网）、和摄像头同网段、防火墙允许 go2rtc 入站 UDP；必要时 `log: level: debug` 看 `[xiaomi]` 日志 |
 | 云台提示 `stream not found` | 面板选的流名在 `go2rtc.yaml` 里不存在，右上角重新选 |
@@ -289,30 +290,32 @@ docker compose up -d --build      # 改过 Dockerfile / 升级二进制后重建
 
 ### 已连接但画面黑屏（H.265 → H.264 转码）
 
-不少小米摄像头（包括 2K/2.5K 的 C500 Pro）主码流是 **H.265**。go2rtc 能把它转给 MSE（go2rtc 自带页面，依赖浏览器 HEVC 硬解），但 **WebRTC 里 Chrome 不支持 H.265**：协商时视频轨匹配不上，只剩音频轨，于是面板显示「已连接」、能控云台，画面却一直是黑的。
+不少小米摄像头（包括 2K/2.5K 的 C500 Pro）主码流是 **H.265**。go2rtc 能把它转给 MSE（go2rtc 自带页面，依赖浏览器 HEVC 硬解）；但 **WebRTC 里多数浏览器（尤其 Edge / 没开 HEVC 的 Chrome）不支持 H.265**：协商时视频轨匹配不上，只剩音频轨，于是面板显示「已连接」、能控云台，画面却一直是黑的。
 
-面板会读远端 SDP 里的编码并在 5 秒后提示；也可以在流运行时看 go2rtc 的 `/api/streams?src=<流>`，里面 `codec_name` 是 `H265` 就确定了。解决办法是让 go2rtc 用 ffmpeg 把视频转成 H.264：
+面板连上 8 秒后还没有画面，会读取 WebRTC 统计并在底部提示原因：
+- 「**go2rtc 没发来任何视频数据**」→ 远端 SDP 虽然列了编码，但一个视频包都没收到，基本是 go2rtc 里没有可用的视频源在出帧（最常见：`ffmpeg:` 源指向了不存在的流名，转码源根本没启动）；
+- 「**收到数据但解不出画面**」→ 视频包到了但解码失败（编码档次不支持或缺关键帧），点「重连」。
+
+也可以在流运行时看 go2rtc 的 `/api/streams?src=<流>`：原始源 `receivers` 里 `codec_name` 是 `hevc` 就说明摄像头是 H.265；如果 `ffmpeg:` 源那一条没有 `receivers` / 没有 `bytes`，说明转码源没起来。
+
+解决办法：一条流里放两个源，让 ffmpeg 把**本流**的原始 H.265 转成 H.264（只连摄像头一次）：
 
 ```yaml
 streams:
-  # 原始流（H.265 + 音频 + 对讲反向音频），只给转码/音频用，面板里别选它
-  xiaomi_1g: "xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03"
-
-  # 面板选这个：
-  #   1) 视频：ffmpeg 转 H.264（CPU 转码，720p 一般够用；有核显可加 #hardware 等参数）
-  #   2) 原始源：提供音频监听 + 「按住说话」的反向音频（ffmpeg 源不带反向音频）
   xiaomi_1:
-    - "ffmpeg:xiaomi_1g#video=h264#width=1280#height=720"
+    # 1) ffmpeg 源：引用本流自己的名字 xiaomi_1，把原始源的 H.265 转成 H.264
+    #    （go2rtc 会自动跳过"自己引用自己"的递归，只把原始 xiaomi 源喂给 ffmpeg）
+    # 2) 原始 xiaomi 源：提供音频监听 + 「按住说话」的反向音频（ffmpeg 源不带反向音频）
+    - "ffmpeg:xiaomi_1#video=h264#width=1280#height=720"
     - "xiaomi://1234567890:sg@192.168.1.123?did=9876543210&model=chuangmi.camera.061a03"
 ```
 
 几点说明：
 
-- `ffmpeg:xiaomi_1g#video=h264#width=1280#height=720` 里的 `xiaomi_1g` 必须是**已定义的流名**（常见错误：改了流名但 ffmpeg 那行还指向旧名字，日志会报 `exec/pipe: EOF ... xiaomi_1g: No such file or directory`）。
-- 同一个流里第一条 ffmpeg 源和第二条原始源会各自连一次摄像头（两条 P2P 连接）。如果日志显示摄像头拒绝第二条连接（只有画面没有声音/对讲），就把第二条删掉，只保留 ffmpeg 转码源——代价是没有声音和对讲。
-- 转码会吃 CPU：1280×720 的 `superfast` 大概占 1 个核；想更省可以改 `#width=960#height=540` 或换 `#hardware`（需 ffmpeg 支持对应硬件编码器）。
-- Docker 镜像里已经装了 ffmpeg；Windows 原生运行需要本机 `ffmpeg` 在 PATH 里（`ffmpeg -version` 能跑）。
-- 转完在面板画面左下角会显示分辨率与编码（如 `1280×720 · H.264`），说明走通了。
+- `ffmpeg:` 后面写的必须是**本流自己的流名**（上面两处都是 `xiaomi_1`）。**不要**另建 `xiaomi_1g` 之类的辅助流再让 ffmpeg 去引用它——那样会再连一次摄像头（两条 P2P 连接），而且辅助流名漏定义时就会复现「已连接但没视频」：`/api/streams` 里 ffmpeg 源没有 `receivers`，面板只收到音频。
+- 如果日志/`/api/streams` 显示 ffmpeg 源一直起不来，先确认运行机器上 `ffmpeg` 可用：Docker 镜像里已自带；Windows 原生运行需要 `ffmpeg` 在 PATH 里（`ffmpeg -version` 能跑）。
+- 转码会吃 CPU：1920×1080 的 H.265 转 1280×720 `superfast` 大概占 1～2 个核；想更省可以把 `width`/`height` 改小（如 `960#height=540`），或加 `#hardware` 用硬件编码（需 ffmpeg 支持对应编码器，如 `h264_nvenc`/`h264_qsv`）。
+- 转码跑通后，面板左下角会显示分辨率与编码（如 `1280×720 · H.264`）。少数新版 Chrome 在 Windows 上支持 HEVC 硬解，可能直接走原始 H.265 也能出画面，但换浏览器（Edge 等）就黑屏，所以统一用转码流最稳。
 
 ## 许可与致谢
 
